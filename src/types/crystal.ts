@@ -146,6 +146,8 @@ export interface LaueParams {
   spin_z_deg: number;
   max_hkl: number;
   orientation_quat?: [number, number, number, number] | null;
+  polarized: boolean;
+  zone_axis_reciprocal: boolean;
 }
 
 export interface LaueSpot {
@@ -166,6 +168,7 @@ export interface LaueResult {
   detector_height_mm: number;
   detector_distance_mm: number;
   spots: LaueSpot[];
+  stereogram_axes: [[number, number, number], [number, number, number], [number, number, number]];
 }
 
 export interface SampleInfo {

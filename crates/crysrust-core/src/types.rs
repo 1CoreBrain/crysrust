@@ -344,6 +344,12 @@ pub struct LaueParams {
     /// Optional unit quaternion [x, y, z, w] applied after zone-axis alignment (replaces Euler angles when present, avoiding gimbal lock).
     #[serde(default)]
     pub orientation_quat: Option<[f64; 4]>,
+    /// Apply X-ray polarization factor (1 + cos^2(2*theta))/2 when true.
+    #[serde(default = "default_true")]
+    pub polarized: bool,
+    /// If true, interpret `zone_axis` in reciprocal space (a*, b*, c*); otherwise direct space (a, b, c).
+    #[serde(default)]
+    pub zone_axis_reciprocal: bool,
 }
 
 fn default_laue_lmin() -> f64 {
@@ -384,6 +390,8 @@ impl Default for LaueParams {
             spin_z_deg: 0.0,
             max_hkl: 12,
             orientation_quat: None,
+            polarized: true,
+            zone_axis_reciprocal: false,
         }
     }
 }
@@ -408,6 +416,8 @@ pub struct LaueResult {
     pub detector_height_mm: f64,
     pub detector_distance_mm: f64,
     pub spots: Vec<LaueSpot>,
+    /// Unit vectors of rotated crystal axes [a, b, c] in the detector frame for the Mini Stereogram.
+    pub stereogram_axes: [[f64; 3]; 3],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

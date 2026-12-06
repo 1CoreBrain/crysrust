@@ -62,6 +62,9 @@ const DEFAULT_LAUE_PARAMS: LaueParams = {
   tilt_y_deg: 0,
   spin_z_deg: 0,
   max_hkl: 12,
+  orientation_quat: null,
+  polarized: true,
+  zone_axis_reciprocal: false,
 };
 
 export default function App() {

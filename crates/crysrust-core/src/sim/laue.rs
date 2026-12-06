@@ -117,8 +117,12 @@ pub fn simulate_laue(
     let m = cell_matrix(&structure.cell)?;
     let b_mat = reciprocal_matrix(&structure.cell)?;
 
-    // Align the requested crystallographic zone axis [u v w] along the incident beam (+z)
-    let zone_cart = mat3_mul_vec(&m, params.zone_axis);
+    // Align the requested crystallographic zone axis (direct [u v w] or reciprocal (h k l)*) along +z
+    let zone_cart = if params.zone_axis_reciprocal {
+        mat3_mul_vec(&b_mat, params.zone_axis)
+    } else {
+        mat3_mul_vec(&m, params.zone_axis)
+    };
     let r_align = if norm(zone_cart) > 1e-10 {
         align_vectors(zone_cart, [0.0, 0.0, 1.0])
     } else {
@@ -135,6 +139,12 @@ pub fn simulate_laue(
     };
     let r_total = mat3_mul(&r_user, &r_align);
     let rb = mat3_mul(&r_total, &b_mat);
+
+    // Compute rotated direct lattice unit vectors [a, b, c] for the Mini Stereogram
+    let a_axis = normalize(mat3_mul_vec(&r_total, [m[0][0], m[1][0], m[2][0]]));
+    let b_axis = normalize(mat3_mul_vec(&r_total, [m[0][1], m[1][1], m[2][1]]));
+    let c_axis = normalize(mat3_mul_vec(&r_total, [m[0][2], m[1][2], m[2][2]]));
+    let stereogram_axes = [a_axis, b_axis, c_axis];
 
     // Compute per-axis HKL bounds from direct cell lengths and d_min so elongated cells
     // (e.g., layered oxides with c = 28 A) include all allowed reflections along every zone axis.
@@ -235,7 +245,11 @@ pub fn simulate_laue(
                 let theta = sin_theta.asin();
                 let two_theta_deg = (2.0 * theta).to_degrees();
                 let cos_2t = (2.0 * theta).cos();
-                let pol = 0.5 * (1.0 + cos_2t * cos_2t);
+                let pol = if params.polarized {
+                    0.5 * (1.0 + cos_2t * cos_2t)
+                } else {
+                    1.0
+                };
                 // White-beam Laue Lorentz factor: lambda^4 / sin^2(theta)
                 let lorentz = lambda.powi(4) / (sin_theta * sin_theta);
                 let intensity = f2 * lorentz * pol;
@@ -307,5 +321,6 @@ pub fn simulate_laue(
         detector_height_mm: params.detector_height_mm,
         detector_distance_mm: params.detector_distance_mm,
         spots,
+        stereogram_axes,
     })
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronRight, Compass, RotateCcw, X } from "lucide-react";
 import * as THREE from "three";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
 
@@ -10,6 +10,22 @@ interface Props {
   onReset: () => void;
 }
 
+interface DetectorDisplaySettings {
+  spotSize: number; // multiplier 0.4 .. 2.5
+  saturation: number; // 10 .. 100
+  gamma: number; // 0.3 .. 4.0
+  show000: boolean;
+  intensity000: number; // % (e.g., 400)
+}
+
+const DEFAULT_DETECTOR_SETTINGS: DetectorDisplaySettings = {
+  spotSize: 1.0,
+  saturation: 100,
+  gamma: 2.0,
+  show000: true,
+  intensity000: 400,
+};
+
 function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
   const t = Math.max(0, Math.min(1, (lambda - lMin) / Math.max(lMax - lMin, 1e-4)));
   const hue = (1 - t) * 215;
@@ -17,7 +33,6 @@ function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
 }
 
 function eulerDegToQuat(tx: number, ty: number, sz: number): THREE.Quaternion {
-  // Matches Rust R_z(sz) * R_y(ty) * R_x(tx) => Three.js Euler order "ZYX"
   const e = new THREE.Euler(
     THREE.MathUtils.degToRad(tx),
     THREE.MathUtils.degToRad(ty),
@@ -49,6 +64,163 @@ function getCurrentQuat(p: LaueParams): THREE.Quaternion {
   return eulerDegToQuat(p.tilt_x_deg, p.tilt_y_deg, p.spin_z_deg);
 }
 
+/** Stereographic projection of a unit vector onto the upper hemisphere (z >= 0) */
+function stereoProject(v: [number, number, number]): { x: number; y: number; upper: boolean } {
+  const upper = v[2] >= -1e-6;
+  const denom = 1 + Math.abs(v[2]);
+  return {
+    x: v[0] / denom,
+    y: -v[1] / denom, // SVG y goes down
+    upper,
+  };
+}
+
+function buildGreatCirclePoints(
+  u: [number, number, number],
+  v: [number, number, number],
+  cx: number,
+  cy: number,
+  r: number
+): string {
+  const pts: string[] = [];
+  const steps = 64;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    const px = u[0] * c + v[0] * s;
+    const py = u[1] * c + v[1] * s;
+    const pz = u[2] * c + v[2] * s;
+    if (pz >= -0.02) {
+      const denom = 1 + Math.max(0, pz);
+      const sx = cx + (px / denom) * r;
+      const sy = cy - (py / denom) * r;
+      pts.push(`${sx.toFixed(1)},${sy.toFixed(1)}`);
+    }
+  }
+  return pts.join(" ");
+}
+
+const MiniStereogram: React.FC<{
+  axes: [[number, number, number], [number, number, number], [number, number, number]];
+  onClose: () => void;
+}> = ({ axes, onClose }) => {
+  const [a, b, c] = axes;
+  const size = 152;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 50;
+
+  const poles: {
+    vec: [number, number, number];
+    label: string;
+    color: string;
+  }[] = [
+    { vec: a, label: "100", color: "#f87171" },
+    { vec: [-a[0], -a[1], -a[2]], label: "1̄00", color: "#f87171" },
+    { vec: b, label: "010", color: "#4ade80" },
+    { vec: [-b[0], -b[1], -b[2]], label: "01̄0", color: "#4ade80" },
+    { vec: c, label: "001", color: "#60a5fa" },
+    { vec: [-c[0], -c[1], -c[2]], label: "001̄", color: "#60a5fa" },
+  ];
+
+  const abArc = buildGreatCirclePoints(a, b, cx, cy, r);
+  const bcArc = buildGreatCirclePoints(b, c, cx, cy, r);
+  const caArc = buildGreatCirclePoints(c, a, cx, cy, r);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 14,
+        right: 14,
+        width: size + 16,
+        background: "rgba(15, 23, 36, 0.92)",
+        border: "1px solid var(--border)",
+        borderRadius: 8,
+        padding: "6px 8px 8px 8px",
+        backdropFilter: "blur(6px)",
+        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.45)",
+        userSelect: "none",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: 2,
+          fontSize: 10.5,
+          color: "var(--muted)",
+          fontWeight: 600,
+        }}
+      >
+        <span>Mini Stereogram</span>
+        <button
+          onClick={onClose}
+          style={{
+            background: "transparent",
+            border: "none",
+            color: "var(--muted)",
+            cursor: "pointer",
+            padding: 0,
+            display: "flex",
+          }}
+          title="Hide Mini Stereogram"
+        >
+          <X size={13} />
+        </button>
+      </div>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        {/* Outer stereogram circle */}
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="#090d14"
+          stroke="#3b82f6"
+          strokeWidth="1.2"
+        />
+        {/* Great-circle arcs */}
+        {abArc && (
+          <polyline fill="none" stroke="rgba(96, 165, 250, 0.45)" strokeWidth="1" points={abArc} />
+        )}
+        {bcArc && (
+          <polyline fill="none" stroke="rgba(248, 113, 113, 0.45)" strokeWidth="1" points={bcArc} />
+        )}
+        {caArc && (
+          <polyline fill="none" stroke="rgba(74, 222, 128, 0.45)" strokeWidth="1" points={caArc} />
+        )}
+
+        {/* Poles */}
+        {poles.map((p, idx) => {
+          const proj = stereoProject(p.vec);
+          if (!proj.upper) return null;
+          const sx = cx + proj.x * r;
+          const sy = cy + proj.y * r;
+          const lx = sx + (proj.x >= 0 ? 6 : -22);
+          const ly = sy + (proj.y >= 0 ? 11 : -5);
+          return (
+            <g key={idx}>
+              <circle cx={sx} cy={sy} r={3.2} fill={p.color} />
+              <text
+                x={Math.max(4, Math.min(size - 24, lx))}
+                y={Math.max(11, Math.min(size - 4, ly))}
+                fill={p.color}
+                fontSize="9.5"
+                fontFamily="monospace"
+                fontWeight="600"
+              >
+                {p.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
 export const LaueView: React.FC<Props> = ({
   result,
   params,
@@ -59,6 +231,14 @@ export const LaueView: React.FC<Props> = ({
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
+  const [showStereogram, setShowStereogram] = useState(true);
+
+  // Collapsible sections matching SingleCrystal's Instrument (Laue) & Detector
+  const [openInstrument, setOpenInstrument] = useState(true);
+  const [openDetector, setOpenDetector] = useState(true);
+  const [detectorDisplay, setDetectorDisplay] = useState<DetectorDisplaySettings>(
+    DEFAULT_DETECTOR_SETTINGS
+  );
 
   // Incremental quaternion drag state: zero gimbal lock, zero rotation limit
   const dragRef = useRef<{
@@ -77,6 +257,8 @@ export const LaueView: React.FC<Props> = ({
 
   const handleResetAll = () => {
     setShowLabels(true);
+    setShowStereogram(true);
+    setDetectorDisplay(DEFAULT_DETECTOR_SETTINGS);
     onReset();
   };
 
@@ -102,7 +284,7 @@ export const LaueView: React.FC<Props> = ({
     const scaleY = (size * 0.9) / result.detector_height_mm;
     const scale = Math.min(scaleX, scaleY);
 
-    ctx.strokeStyle = "rgba(100, 116, 139, 0.25)";
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.22)";
     ctx.lineWidth = 1;
     for (const frac of [0.2, 0.4, 0.6, 0.8, 1.0]) {
       ctx.beginPath();
@@ -117,35 +299,84 @@ export const LaueView: React.FC<Props> = ({
     ctx.lineTo(size - 12, cy);
     ctx.stroke();
 
-    ctx.fillStyle = "#1e293b";
-    ctx.strokeStyle = "#475569";
-    ctx.beginPath();
-    ctx.arc(cx, cy, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Central 000 transmitted/direct beam spot (configurable in Detector panel)
+    if (detectorDisplay.show000) {
+      const r000 = Math.max(
+        3.5,
+        Math.min(18, 4.5 * detectorDisplay.spotSize * Math.sqrt(detectorDisplay.intensity000 / 100))
+      );
+      ctx.beginPath();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.shadowColor = "#38bdf8";
+      ctx.shadowBlur = 10;
+      ctx.arc(cx, cy, r000, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = "#475569";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Draw Laue spots using Detector Spot Size, Saturation, and Gamma
+    const sat = Math.max(1, detectorDisplay.saturation);
+    const gamma = Math.max(0.2, detectorDisplay.gamma);
 
     for (const spot of result.spots) {
       const sx = cx + spot.x_mm * scale;
       const sy = cy - spot.y_mm * scale;
-      const norm = Math.sqrt(Math.max(0.01, spot.intensity / 100));
-      const radius = 2.0 + norm * 5.2;
+      const clipped = Math.min(1.0, spot.intensity / sat);
+      const shaped = Math.pow(Math.max(0.005, clipped), 1 / gamma);
+      const radius = (1.6 + shaped * 5.6) * detectorDisplay.spotSize;
       const color = wavelengthToColor(spot.wavelength, params.lambda_min, params.lambda_max);
+      const isHovered = hoveredSpot === spot;
 
       ctx.beginPath();
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = hoveredSpot === spot ? 14 : 6;
-      ctx.arc(sx, sy, hoveredSpot === spot ? radius + 2 : radius, 0, Math.PI * 2);
+      ctx.fillStyle = isHovered ? "#facc15" : color;
+      ctx.shadowColor = isHovered ? "#facc15" : color;
+      ctx.shadowBlur = isHovered ? 14 : 5;
+      ctx.arc(sx, sy, isHovered ? radius + 2.2 : radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      if (showLabels && spot.intensity >= 16) {
+      if (showLabels && !isHovered && spot.intensity >= 18) {
         ctx.fillStyle = "#cbd5e1";
         ctx.font = "10px monospace";
-        ctx.fillText(`(${spot.hkl.join("")})`, sx + radius + 3, sy + 3);
+        ctx.fillText(`(${spot.hkl.join(" ")})`, sx + radius + 3, sy + 3);
       }
     }
-  }, [result, params.lambda_min, params.lambda_max, hoveredSpot, showLabels]);
+
+    // Draw crisp (h k l) callout pill right beside the hovered spot
+    if (hoveredSpot) {
+      const sx = cx + hoveredSpot.x_mm * scale;
+      const sy = cy - hoveredSpot.y_mm * scale;
+      const label = `(${hoveredSpot.hkl.join(" ")})`;
+      ctx.font = "bold 11.5px monospace";
+      const textW = ctx.measureText(label).width;
+      const padX = 6;
+      const boxW = textW + padX * 2;
+      const boxH = 20;
+      let bx = sx + 12;
+      let by = sy - boxH / 2;
+      if (bx + boxW > size - 6) bx = sx - boxW - 12;
+      if (by < 6) by = 6;
+      if (by + boxH > size - 6) by = size - boxH - 6;
+
+      ctx.fillStyle = "rgba(11, 16, 23, 0.92)";
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fde047";
+      ctx.fillText(label, bx + padX, by + 14);
+    }
+  }, [result, params.lambda_min, params.lambda_max, hoveredSpot, showLabels, detectorDisplay]);
 
   // Global mousemove/mouseup listeners for unrestricted screen-space quaternion tumbling
   useEffect(() => {
@@ -169,7 +400,6 @@ export const LaueView: React.FC<Props> = ({
         const dy = e.clientY - d.lastY;
         d.lastX = e.clientX;
         d.lastY = e.clientY;
-        // Screen-space incremental rotation: spots always follow cursor regardless of orientation
         const qY = new THREE.Quaternion().setFromAxisAngle(axisY, -dx * sensitivity);
         const qX = new THREE.Quaternion().setFromAxisAngle(axisX, -dy * sensitivity);
         d.quat.premultiply(qX).premultiply(qY).normalize();
@@ -282,12 +512,26 @@ export const LaueView: React.FC<Props> = ({
     setHoveredSpot(closest);
   };
 
-  const updateEulerSlider = (patch: Partial<Pick<LaueParams, "tilt_x_deg" | "tilt_y_deg" | "spin_z_deg">>) => {
+  const updateEulerSlider = (
+    patch: Partial<Pick<LaueParams, "tilt_x_deg" | "tilt_y_deg" | "spin_z_deg">>
+  ) => {
     const next = { ...params, ...patch };
     const q = eulerDegToQuat(next.tilt_x_deg, next.tilt_y_deg, next.spin_z_deg);
     onChangeParams({
       ...next,
       orientation_quat: [q.x, q.y, q.z, q.w],
+    });
+  };
+
+  const setZonePreset = (vec: [number, number, number], reciprocal: boolean) => {
+    onChangeParams({
+      ...params,
+      zone_axis: vec,
+      zone_axis_reciprocal: reciprocal,
+      tilt_x_deg: 0,
+      tilt_y_deg: 0,
+      spin_z_deg: 0,
+      orientation_quat: null,
     });
   };
 
@@ -330,6 +574,31 @@ export const LaueView: React.FC<Props> = ({
           />
         </div>
 
+        {/* Mini Stereogram on Top-Right */}
+        {showStereogram && result?.stereogram_axes ? (
+          <MiniStereogram
+            axes={result.stereogram_axes}
+            onClose={() => setShowStereogram(false)}
+          />
+        ) : (
+          <button
+            className="btn"
+            style={{
+              position: "absolute",
+              top: 14,
+              right: 14,
+              flex: "0 0 auto",
+              padding: "5px 9px",
+              fontSize: 11.5,
+            }}
+            onClick={() => setShowStereogram(true)}
+            title="Show Mini Stereogram"
+          >
+            <Compass size={13} /> Stereogram
+          </button>
+        )}
+
+        {/* Bottom HUD Overlay (detailed spot info when hovering) */}
         <div className="hud-overlay">
           {hoveredSpot ? (
             <div>
@@ -343,9 +612,11 @@ export const LaueView: React.FC<Props> = ({
           ) : (
             <div>
               {params.mode === "back_reflection" ? "Back-Reflection" : "Transmission"} Laue
-              &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Zone [
-              {params.zone_axis.join(" ")}] &nbsp;|&nbsp; Drag: free 3D tilt • Shift/Right-drag or
-              Wheel: spin
+              &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Zone{" "}
+              {params.zone_axis_reciprocal
+                ? `(${params.zone_axis.join(" ")})*`
+                : `[${params.zone_axis.join(" ")}]`}{" "}
+              &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag or Wheel: spin
             </div>
           )}
         </div>
@@ -361,14 +632,15 @@ export const LaueView: React.FC<Props> = ({
             className="btn"
             style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
             onClick={handleResetAll}
-            title="Reset Laue orientation and detector parameters"
+            title="Reset Laue orientation, instrument, and detector settings"
           >
             <RotateCcw size={12} /> Reset
           </button>
         </div>
 
+        {/* Detector Geometry */}
         <div className="field">
-          <label>Detector Geometry</label>
+          <label>Geometry</label>
           <div className="btn-row">
             {(
               [
@@ -387,34 +659,292 @@ export const LaueView: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Instrument (Laue) Section */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <button
+            onClick={() => setOpenInstrument((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "transparent",
+              border: "none",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            {openInstrument ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Instrument (Laue)
+          </button>
+
+          {openInstrument && (
+            <>
+              <div className="grid-2">
+                <div className="field">
+                  <label>λ Min (Å)</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.1}
+                    max={5}
+                    value={params.lambda_min}
+                    onChange={(e) =>
+                      onChangeParams({
+                        ...params,
+                        lambda_min: parseFloat(e.target.value) || 0.5,
+                      })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>λ Max (Å)</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.5}
+                    max={8}
+                    value={params.lambda_max}
+                    onChange={(e) =>
+                      onChangeParams({
+                        ...params,
+                        lambda_max: parseFloat(e.target.value) || 2.5,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label>
+                  <span>Polarized radiation</span>
+                  <input
+                    type="checkbox"
+                    checked={params.polarized}
+                    onChange={(e) =>
+                      onChangeParams({ ...params, polarized: e.target.checked })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="field">
+                <label>
+                  Min. d-Spacing (Å)
+                  <span className="val">{params.d_min.toFixed(2)} Å</span>
+                </label>
+                <div className="btn-row">
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={0.25}
+                    max={4.0}
+                    value={params.d_min}
+                    onChange={(e) =>
+                      onChangeParams({
+                        ...params,
+                        d_min: Math.max(0.25, parseFloat(e.target.value) || 0.6),
+                      })
+                    }
+                  />
+                  <button
+                    className="btn"
+                    style={{ flex: "0 0 auto", padding: "4px 8px", fontSize: 11 }}
+                    onClick={() => onChangeParams({ ...params, d_min: 0.6 })}
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label>
+                  Cam Length
+                  <span className="val">
+                    {params.detector_distance_mm} mm ({(params.detector_distance_mm / 1000).toFixed(3)} m)
+                  </span>
+                </label>
+                <input
+                  type="range"
+                  min={15}
+                  max={100}
+                  step={1}
+                  value={params.detector_distance_mm}
+                  onChange={(e) =>
+                    onChangeParams({
+                      ...params,
+                      detector_distance_mm: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Detector Section */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <button
+            onClick={() => setOpenDetector((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "transparent",
+              border: "none",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            {openDetector ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Detector
+          </button>
+
+          {openDetector && (
+            <>
+              <div className="field">
+                <label>
+                  Spot Size
+                  <span className="val">{detectorDisplay.spotSize.toFixed(2)}×</span>
+                </label>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.5}
+                  step={0.05}
+                  value={detectorDisplay.spotSize}
+                  onChange={(e) =>
+                    setDetectorDisplay({
+                      ...detectorDisplay,
+                      spotSize: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>
+                  Saturation
+                  <span className="val">{detectorDisplay.saturation.toFixed(0)}</span>
+                </label>
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  step={1}
+                  value={detectorDisplay.saturation}
+                  onChange={(e) =>
+                    setDetectorDisplay({
+                      ...detectorDisplay,
+                      saturation: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>
+                  Gamma
+                  <span className="val">{detectorDisplay.gamma.toFixed(2)}</span>
+                </label>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={4.0}
+                  step={0.1}
+                  value={detectorDisplay.gamma}
+                  onChange={(e) =>
+                    setDetectorDisplay({
+                      ...detectorDisplay,
+                      gamma: parseFloat(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>
+                  <span>Show 000 spot</span>
+                  <input
+                    type="checkbox"
+                    checked={detectorDisplay.show000}
+                    onChange={(e) =>
+                      setDetectorDisplay({
+                        ...detectorDisplay,
+                        show000: e.target.checked,
+                      })
+                    }
+                  />
+                </label>
+                {detectorDisplay.show000 && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ fontSize: 11, color: "var(--muted)" }}>Intensity (%):</span>
+                    <input
+                      type="number"
+                      min={20}
+                      max={1000}
+                      step={25}
+                      value={detectorDisplay.intensity000}
+                      onChange={(e) =>
+                        setDetectorDisplay({
+                          ...detectorDisplay,
+                          intensity000: Math.max(20, parseFloat(e.target.value) || 400),
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Zone Axis Directions (Direct a,b,c & Reciprocal a*,b*,c*) */}
         <div>
-          <div className="section-title">Zone Axis [u v w]</div>
-          <div className="grid-2" style={{ marginBottom: 6 }}>
+          <div className="section-title">
+            Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
+          </div>
+          <div className="grid-3" style={{ marginBottom: 6 }}>
             {(
               [
-                ["[001]", [0, 0, 1]],
-                ["[110]", [1, 1, 0]],
-                ["[111]", [1, 1, 1]],
-                ["[100]", [1, 0, 0]],
-              ] as [string, [number, number, number]][]
-            ).map(([lbl, vec]) => (
+                ["a [100]", [1, 0, 0], false],
+                ["b [010]", [0, 1, 0], false],
+                ["c [001]", [0, 0, 1], false],
+                ["a*", [1, 0, 0], true],
+                ["b*", [0, 1, 0], true],
+                ["c*", [0, 0, 1], true],
+              ] as [string, [number, number, number], boolean][]
+            ).map(([lbl, vec, recip]) => (
               <button
                 key={lbl}
                 className="btn"
-                onClick={() =>
-                  onChangeParams({
-                    ...params,
-                    zone_axis: vec,
-                    tilt_x_deg: 0,
-                    tilt_y_deg: 0,
-                    spin_z_deg: 0,
-                    orientation_quat: null,
-                  })
-                }
+                style={{ padding: "5px 6px", fontSize: 11.5 }}
+                onClick={() => setZonePreset(vec, recip)}
               >
                 {lbl}
               </button>
             ))}
+          </div>
+          <div className="grid-2" style={{ marginBottom: 6 }}>
+            <button
+              className="btn"
+              style={{ padding: "5px 6px", fontSize: 11.5 }}
+              onClick={() => setZonePreset([1, 1, 0], false)}
+            >
+              [110]
+            </button>
+            <button
+              className="btn"
+              style={{ padding: "5px 6px", fontSize: 11.5 }}
+              onClick={() => setZonePreset([1, 1, 1], false)}
+            >
+              [111]
+            </button>
           </div>
           <div className="grid-3">
             {[0, 1, 2].map((idx) => (
@@ -437,6 +967,7 @@ export const LaueView: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Orientation Sliders */}
         <div className="field">
           <label>
             Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
@@ -476,51 +1007,6 @@ export const LaueView: React.FC<Props> = ({
             step={1}
             value={params.spin_z_deg}
             onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
-          />
-        </div>
-
-        <div className="grid-2">
-          <div className="field">
-            <label>λ Min (Å)</label>
-            <input
-              type="number"
-              step={0.1}
-              min={0.1}
-              max={5}
-              value={params.lambda_min}
-              onChange={(e) =>
-                onChangeParams({ ...params, lambda_min: parseFloat(e.target.value) || 0.5 })
-              }
-            />
-          </div>
-          <div className="field">
-            <label>λ Max (Å)</label>
-            <input
-              type="number"
-              step={0.1}
-              min={0.5}
-              max={8}
-              value={params.lambda_max}
-              onChange={(e) =>
-                onChangeParams({ ...params, lambda_max: parseFloat(e.target.value) || 2.5 })
-              }
-            />
-          </div>
-        </div>
-
-        <div className="field">
-          <label>
-            Detector Distance <span className="val">{params.detector_distance_mm} mm</span>
-          </label>
-          <input
-            type="range"
-            min={15}
-            max={80}
-            step={1}
-            value={params.detector_distance_mm}
-            onChange={(e) =>
-              onChangeParams({ ...params, detector_distance_mm: parseFloat(e.target.value) })
-            }
           />
         </div>
 
