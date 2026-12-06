@@ -22,6 +22,7 @@ import type {
   Scene3D,
   Scene3DOptions,
 } from "./types/crystal";
+import { THEME_LIST, THEMES, type ThemeId } from "./types/theme";
 
 type Tab = "3d" | "xrd" | "laue";
 
@@ -68,6 +69,20 @@ const DEFAULT_LAUE_PARAMS: LaueParams = {
 };
 
 export default function App() {
+  const [themeId, setThemeId] = useState<ThemeId>(() => {
+    const saved = typeof window !== "undefined" ? localStorage.getItem("crysrust-theme") : null;
+    if (saved === "nordic-light" || saved === "obsidian-rust" || saved === "alabaster-paper") {
+      return saved;
+    }
+    return "nordic-light";
+  });
+  const activeTheme = THEMES[themeId];
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", themeId);
+    localStorage.setItem("crysrust-theme", themeId);
+  }, [themeId]);
+
   const [samples, setSamples] = useState<SampleInfo[]>([]);
   const [importedStructures, setImportedStructures] = useState<
     Record<string, CrystalStructure>
@@ -310,8 +325,23 @@ export default function App() {
               <Sparkles size={15} /> Single-Crystal Laue
             </button>
           </div>
-          <div className="status-pill">
-            {scene3d ? `${scene3d.title} • ${scene3d.space_group}` : "Initializing..."}
+          <div className="topbar-right">
+            <div className="theme-switcher" role="group" aria-label="Theme Switcher">
+              {THEME_LIST.map((t) => (
+                <button
+                  key={t.id}
+                  className={`theme-pill ${themeId === t.id ? "active" : ""}`}
+                  onClick={() => setThemeId(t.id)}
+                  title={`Switch to ${t.label} theme`}
+                >
+                  <span className="theme-dot" style={{ background: t.swatch }} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="status-pill">
+              {scene3d ? `${scene3d.title} • ${scene3d.space_group}` : "Initializing..."}
+            </div>
           </div>
         </header>
 
@@ -321,6 +351,7 @@ export default function App() {
             options={sceneOptions}
             onChangeOptions={setSceneOptions}
             onReset={() => setSceneOptions(DEFAULT_SCENE_OPTIONS)}
+            theme={activeTheme}
           />
         )}
         {activeTab === "xrd" && (
@@ -329,6 +360,7 @@ export default function App() {
             params={xrdParams}
             onChangeParams={setXrdParams}
             onReset={() => setXrdParams(DEFAULT_XRD_PARAMS)}
+            theme={activeTheme}
           />
         )}
         {activeTab === "laue" && (
@@ -337,6 +369,7 @@ export default function App() {
             params={laueParams}
             onChangeParams={setLaueParams}
             onReset={() => setLaueParams(DEFAULT_LAUE_PARAMS)}
+            theme={activeTheme}
           />
         )}
       </main>

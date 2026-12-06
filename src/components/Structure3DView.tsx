@@ -4,12 +4,14 @@ import { Line } from "@react-three/drei";
 import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
+import type { AppTheme } from "../types/theme";
 
 interface Props {
   scene: Scene3D | null;
   options: Scene3DOptions;
   onChangeOptions: (next: Scene3DOptions) => void;
   onReset: () => void;
+  theme: AppTheme;
 }
 
 interface AxisScreenVec {
@@ -405,7 +407,7 @@ const AxisReferenceOverlay: React.FC<{ svgRef: React.RefObject<SVGSVGElement> }>
           bottom: 14,
           width: size,
           height: size,
-          background: "rgba(11, 16, 23, 0.78)",
+          background: "var(--hud-bg)",
           border: "1px solid var(--border)",
           borderRadius: 8,
           pointerEvents: "none",
@@ -449,6 +451,7 @@ export const Structure3DView: React.FC<Props> = ({
   options,
   onChangeOptions,
   onReset,
+  theme,
 }) => {
   const [hoveredAtom, setHoveredAtom] = useState<ExpandedAtom | null>(null);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
@@ -475,10 +478,10 @@ export const Structure3DView: React.FC<Props> = ({
     <div className="workspace">
       <div className="viewport">
         <Canvas camera={{ position: [12, 10, 14], fov: 40 }} dpr={[1, 2]}>
-          <color attach="background" args={["#0b1017"]} />
-          <ambientLight intensity={0.6} />
+          <color attach="background" args={[theme.canvasBg]} />
+          <ambientLight intensity={theme.isLight ? 0.78 : 0.6} />
           <directionalLight position={[12, 18, 14]} intensity={1.1} />
-          <directionalLight position={[-12, -10, -10]} intensity={0.4} />
+          <directionalLight position={[-12, -10, -10]} intensity={0.45} />
 
           {/* CPK Atoms */}
           <group>
@@ -508,7 +511,7 @@ export const Structure3DView: React.FC<Props> = ({
           {/* Unit Cell Wireframe */}
           {showCell &&
             scene.cell_edges.map((edge, idx) => (
-              <Line key={idx} points={edge} color="#64748b" lineWidth={1.3} />
+              <Line key={idx} points={edge} color={theme.cellEdge} lineWidth={1.3} />
             ))}
 
           <CameraController

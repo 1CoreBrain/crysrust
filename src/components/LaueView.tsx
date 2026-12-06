@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight, Compass, RotateCcw, X } from "lucide-react";
 import * as THREE from "three";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
+import type { AppTheme } from "../types/theme";
 
 interface Props {
   result: LaueResult | null;
   params: LaueParams;
   onChangeParams: (next: LaueParams) => void;
   onReset: () => void;
+  theme: AppTheme;
 }
 
 interface DetectorDisplaySettings {
@@ -26,10 +28,12 @@ const DEFAULT_DETECTOR_SETTINGS: DetectorDisplaySettings = {
   intensity000: 400,
 };
 
-function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
+function wavelengthToColor(lambda: number, lMin: number, lMax: number, isLight: boolean): string {
   const t = Math.max(0, Math.min(1, (lambda - lMin) / Math.max(lMax - lMin, 1e-4)));
   const hue = (1 - t) * 215;
-  return `hsl(${hue.toFixed(0)}, 92%, 64%)`;
+  return isLight
+    ? `hsl(${hue.toFixed(0)}, 78%, 40%)`
+    : `hsl(${hue.toFixed(0)}, 92%, 64%)`;
 }
 
 function eulerDegToQuat(tx: number, ty: number, sz: number): THREE.Quaternion {
@@ -104,9 +108,10 @@ function buildGreatCirclePoints(
 const MiniStereogram: React.FC<{
   axes: [[number, number, number], [number, number, number], [number, number, number]];
   isDragging: boolean;
+  theme: AppTheme;
   onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
   onClose: () => void;
-}> = ({ axes, isDragging, onMouseDown, onClose }) => {
+}> = ({ axes, isDragging, theme, onMouseDown, onClose }) => {
   const [a, b, c] = axes;
   const size = 152;
   const cx = size / 2;
@@ -118,12 +123,12 @@ const MiniStereogram: React.FC<{
     label: string;
     color: string;
   }[] = [
-    { vec: a, label: "100", color: "#f87171" },
-    { vec: [-a[0], -a[1], -a[2]], label: "1̄00", color: "#f87171" },
-    { vec: b, label: "010", color: "#4ade80" },
-    { vec: [-b[0], -b[1], -b[2]], label: "01̄0", color: "#4ade80" },
-    { vec: c, label: "001", color: "#60a5fa" },
-    { vec: [-c[0], -c[1], -c[2]], label: "001̄", color: "#60a5fa" },
+    { vec: a, label: "100", color: theme.isLight ? "#dc2626" : "#f87171" },
+    { vec: [-a[0], -a[1], -a[2]], label: "1̄00", color: theme.isLight ? "#dc2626" : "#f87171" },
+    { vec: b, label: "010", color: theme.isLight ? "#16a34a" : "#4ade80" },
+    { vec: [-b[0], -b[1], -b[2]], label: "01̄0", color: theme.isLight ? "#16a34a" : "#4ade80" },
+    { vec: c, label: "001", color: theme.isLight ? "#2563eb" : "#60a5fa" },
+    { vec: [-c[0], -c[1], -c[2]], label: "001̄", color: theme.isLight ? "#2563eb" : "#60a5fa" },
   ];
 
   const abArc = buildGreatCirclePoints(a, b, cx, cy, r);
@@ -137,12 +142,12 @@ const MiniStereogram: React.FC<{
         top: 14,
         right: 14,
         width: size + 16,
-        background: "rgba(15, 23, 36, 0.92)",
+        background: "var(--hud-bg)",
         border: "1px solid var(--border)",
         borderRadius: 8,
         padding: "6px 8px 8px 8px",
         backdropFilter: "blur(6px)",
-        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.45)",
+        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.16)",
         userSelect: "none",
       }}
     >
@@ -181,27 +186,24 @@ const MiniStereogram: React.FC<{
         onContextMenu={(e) => e.preventDefault()}
         style={{ cursor: isDragging ? "grabbing" : "grab", display: "block" }}
       >
-        {/* Outer stereogram circle */}
         <circle
           cx={cx}
           cy={cy}
           r={r}
-          fill="#090d14"
-          stroke="#3b82f6"
+          fill={theme.stereoBg}
+          stroke={theme.stereoCircle}
           strokeWidth="1.2"
         />
-        {/* Great-circle arcs */}
         {abArc && (
-          <polyline fill="none" stroke="rgba(96, 165, 250, 0.45)" strokeWidth="1" points={abArc} />
+          <polyline fill="none" stroke="rgba(59, 130, 246, 0.45)" strokeWidth="1" points={abArc} />
         )}
         {bcArc && (
-          <polyline fill="none" stroke="rgba(248, 113, 113, 0.45)" strokeWidth="1" points={bcArc} />
+          <polyline fill="none" stroke="rgba(239, 68, 68, 0.45)" strokeWidth="1" points={bcArc} />
         )}
         {caArc && (
-          <polyline fill="none" stroke="rgba(74, 222, 128, 0.45)" strokeWidth="1" points={caArc} />
+          <polyline fill="none" stroke="rgba(34, 197, 94, 0.45)" strokeWidth="1" points={caArc} />
         )}
 
-        {/* Poles */}
         {poles.map((p, idx) => {
           const proj = stereoProject(p.vec);
           if (!proj.upper) return null;
@@ -235,6 +237,7 @@ export const LaueView: React.FC<Props> = ({
   params,
   onChangeParams,
   onReset,
+  theme,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
@@ -252,7 +255,6 @@ export const LaueView: React.FC<Props> = ({
     DEFAULT_DETECTOR_SETTINGS
   );
 
-  // Incremental quaternion drag state shared by both Laue canvas (1:1 spot tracking) & Mini Stereogram (fast)
   const dragRef = useRef<{
     active: boolean;
     source: "canvas" | "stereogram";
@@ -289,7 +291,7 @@ export const LaueView: React.FC<Props> = ({
     if (!ctx) return;
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = "#06090f";
+    ctx.fillStyle = theme.plotBg;
     ctx.fillRect(0, 0, size, size);
 
     const cx = size / 2;
@@ -298,7 +300,7 @@ export const LaueView: React.FC<Props> = ({
     const scaleY = (size * 0.9) / result.detector_height_mm;
     const scale = Math.min(scaleX, scaleY);
 
-    ctx.strokeStyle = "rgba(100, 116, 139, 0.22)";
+    ctx.strokeStyle = theme.laueRing;
     ctx.lineWidth = 1;
     for (const frac of [0.2, 0.4, 0.6, 0.8, 1.0]) {
       ctx.beginPath();
@@ -313,22 +315,21 @@ export const LaueView: React.FC<Props> = ({
     ctx.lineTo(size - 12, cy);
     ctx.stroke();
 
-    // Central 000 transmitted/direct beam spot
     if (detectorDisplay.show000) {
       const r000 = Math.max(
         3.5,
         Math.min(18, 4.5 * detectorDisplay.spotSize * Math.sqrt(detectorDisplay.intensity000 / 100))
       );
       ctx.beginPath();
-      ctx.fillStyle = "#e2e8f0";
-      ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 10;
+      ctx.fillStyle = theme.laueBeamFill;
+      ctx.shadowColor = theme.laueBeamStroke;
+      ctx.shadowBlur = theme.isLight ? 4 : 10;
       ctx.arc(cx, cy, r000, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
     } else {
-      ctx.fillStyle = "#1e293b";
-      ctx.strokeStyle = "#475569";
+      ctx.fillStyle = theme.plotBg;
+      ctx.strokeStyle = theme.axisLine;
       ctx.beginPath();
       ctx.arc(cx, cy, 6, 0, Math.PI * 2);
       ctx.fill();
@@ -344,25 +345,29 @@ export const LaueView: React.FC<Props> = ({
       const clipped = Math.min(1.0, spot.intensity / sat);
       const shaped = Math.pow(Math.max(0.005, clipped), 1 / gamma);
       const radius = (1.6 + shaped * 5.6) * detectorDisplay.spotSize;
-      const color = wavelengthToColor(spot.wavelength, params.lambda_min, params.lambda_max);
+      const color = wavelengthToColor(
+        spot.wavelength,
+        params.lambda_min,
+        params.lambda_max,
+        theme.isLight
+      );
       const isHovered = hoveredSpot === spot;
 
       ctx.beginPath();
-      ctx.fillStyle = isHovered ? "#facc15" : color;
-      ctx.shadowColor = isHovered ? "#facc15" : color;
-      ctx.shadowBlur = isHovered ? 14 : 5;
+      ctx.fillStyle = isHovered ? theme.peakHighlight : color;
+      ctx.shadowColor = isHovered ? theme.peakHighlight : color;
+      ctx.shadowBlur = isHovered ? 12 : theme.isLight ? 0 : 5;
       ctx.arc(sx, sy, isHovered ? radius + 2.2 : radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
 
       if (showLabels && !isHovered && spot.intensity >= 18) {
-        ctx.fillStyle = "#cbd5e1";
+        ctx.fillStyle = theme.laueLabel;
         ctx.font = "10px monospace";
         ctx.fillText(`(${spot.hkl.join(" ")})`, sx + radius + 3, sy + 3);
       }
     }
 
-    // Crisp (h k l) callout pill right beside the hovered spot
     if (hoveredSpot) {
       const sx = cx + hoveredSpot.x_mm * scale;
       const sy = cy - hoveredSpot.y_mm * scale;
@@ -378,18 +383,26 @@ export const LaueView: React.FC<Props> = ({
       if (by < 6) by = 6;
       if (by + boxH > size - 6) by = size - boxH - 6;
 
-      ctx.fillStyle = "rgba(11, 16, 23, 0.92)";
-      ctx.strokeStyle = "#facc15";
+      ctx.fillStyle = theme.laueHoverBg;
+      ctx.strokeStyle = theme.laueHoverBorder;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(bx, by, boxW, boxH, 4);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#fde047";
+      ctx.fillStyle = theme.laueHoverText;
       ctx.fillText(label, bx + padX, by + 14);
     }
-  }, [result, params.lambda_min, params.lambda_max, hoveredSpot, showLabels, detectorDisplay]);
+  }, [
+    result,
+    params.lambda_min,
+    params.lambda_max,
+    hoveredSpot,
+    showLabels,
+    detectorDisplay,
+    theme,
+  ]);
 
   // Global mousemove/mouseup listeners for unrestricted screen-space quaternion tumbling
   useEffect(() => {
@@ -589,7 +602,7 @@ export const LaueView: React.FC<Props> = ({
           alignItems: "center",
           justifyContent: "center",
           padding: 18,
-          background: "#070b12",
+          background: theme.canvasBg,
         }}
       >
         <div
@@ -625,6 +638,7 @@ export const LaueView: React.FC<Props> = ({
           <MiniStereogram
             axes={result.stereogram_axes}
             isDragging={isDragging}
+            theme={theme}
             onMouseDown={handleStereogramMouseDown}
             onClose={() => setShowStereogram(false)}
           />

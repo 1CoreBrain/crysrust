@@ -1,12 +1,14 @@
 import React, { useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
+import type { AppTheme } from "../types/theme";
 
 interface Props {
   result: PowderXRDResult | null;
   params: PowderXRDParams;
   onChangeParams: (next: PowderXRDParams) => void;
   onReset: () => void;
+  theme: AppTheme;
 }
 
 type AxisMode = "two_theta" | "d_spacing" | "q";
@@ -25,6 +27,7 @@ export const PowderXRDView: React.FC<Props> = ({
   params,
   onChangeParams,
   onReset,
+  theme,
 }) => {
   const [axis, setAxis] = useState<AxisMode>("two_theta");
   const [hoveredPeak, setHoveredPeak] = useState<PowderPeak | null>(null);
@@ -279,7 +282,7 @@ export const PowderXRDView: React.FC<Props> = ({
                 flex: 1,
                 minHeight: 0,
                 position: "relative",
-                background: "#090d14",
+                background: theme.plotBg,
                 border: "1px solid var(--border)",
                 borderRadius: 8,
               }}
@@ -296,13 +299,13 @@ export const PowderXRDView: React.FC<Props> = ({
                       y1={chart.toY(yVal)}
                       x2={chart.W - chart.padR}
                       y2={chart.toY(yVal)}
-                      stroke="#1e293b"
+                      stroke={theme.gridLine}
                       strokeDasharray="3 3"
                     />
                     <text
                       x={chart.padL - 8}
                       y={chart.toY(yVal) + 4}
-                      fill="#8ea0b8"
+                      fill={theme.axisText}
                       fontSize="11"
                       textAnchor="end"
                       fontFamily="monospace"
@@ -319,13 +322,13 @@ export const PowderXRDView: React.FC<Props> = ({
                       y1={chart.padT}
                       x2={chart.toX(t)}
                       y2={chart.H - chart.padB}
-                      stroke="#1e293b"
+                      stroke={theme.gridLine}
                       strokeDasharray="3 3"
                     />
                     <text
                       x={chart.toX(t)}
                       y={chart.H - chart.padB + 16}
-                      fill="#8ea0b8"
+                      fill={theme.axisText}
                       fontSize="11"
                       textAnchor="middle"
                       fontFamily="monospace"
@@ -340,20 +343,20 @@ export const PowderXRDView: React.FC<Props> = ({
                   y1={chart.H - chart.padB}
                   x2={chart.W - chart.padR}
                   y2={chart.H - chart.padB}
-                  stroke="#475569"
+                  stroke={theme.axisLine}
                 />
                 <line
                   x1={chart.padL}
                   y1={chart.padT}
                   x2={chart.padL}
                   y2={chart.H - chart.padB}
-                  stroke="#475569"
+                  stroke={theme.axisLine}
                 />
 
                 <polyline
                   fill="none"
-                  stroke="#38bdf8"
-                  strokeWidth="1.8"
+                  stroke={theme.curveColor}
+                  strokeWidth="1.9"
                   points={chart.path}
                 />
 
@@ -382,13 +385,13 @@ export const PowderXRDView: React.FC<Props> = ({
                           cx={sx}
                           cy={sy}
                           r={isHovered ? 5 : 3}
-                          fill={isHovered ? "#facc15" : "#38bdf8"}
+                          fill={isHovered ? theme.peakHighlight : theme.curveColor}
                         />
                         {p.intensity >= 14.0 && (
                           <text
                             x={sx}
                             y={sy - 8}
-                            fill={isHovered ? "#facc15" : "#cbd5e1"}
+                            fill={isHovered ? theme.peakHighlight : theme.peakLabel}
                             fontSize="10"
                             textAnchor="middle"
                             fontFamily="monospace"
@@ -403,7 +406,7 @@ export const PowderXRDView: React.FC<Props> = ({
                 <text
                   x={chart.padL + chart.plotW / 2}
                   y={chart.H - 6}
-                  fill="#94a3b8"
+                  fill={theme.axisText}
                   fontSize="12"
                   textAnchor="middle"
                 >
@@ -412,7 +415,7 @@ export const PowderXRDView: React.FC<Props> = ({
                 <text
                   x={14}
                   y={chart.padT + chart.plotH / 2}
-                  fill="#94a3b8"
+                  fill={theme.axisText}
                   fontSize="12"
                   textAnchor="middle"
                   transform={`rotate(-90 14 ${chart.padT + chart.plotH / 2})`}
