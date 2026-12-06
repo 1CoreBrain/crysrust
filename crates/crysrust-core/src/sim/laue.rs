@@ -77,8 +77,24 @@ fn align_vectors(from: Vec3, to: Vec3) -> Mat3 {
     r
 }
 
+fn quat_to_mat3(q: [f64; 4]) -> Mat3 {
+    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    if n < 1e-12 {
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    }
+    let (x, y, z, w) = (q[0] / n, q[1] / n, q[2] / n, q[3] / n);
+    let (xx, yy, zz) = (x * x, y * y, z * z);
+    let (xy, xz, yz) = (x * y, x * z, y * z);
+    let (wx, wy, wz) = (w * x, w * y, w * z);
+    [
+        [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
+        [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+        [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
+    ]
+}
+
 /// Simulate a white-beam Single-Crystal Laue diffraction pattern (Back-Reflection or Transmission)
-/// with zone-axis alignment, live Euler tilt/spin, and collinear harmonic superposition.
+/// with zone-axis alignment, quaternion or Euler orientation, and collinear harmonic superposition.
 pub fn simulate_laue(
     structure: &CrystalStructure,
     params: &LaueParams,
@@ -109,12 +125,15 @@ pub fn simulate_laue(
         [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
     };
 
-    // Apply user Euler rotations (tilt X, tilt Y, spin Z)
-    let r_euler = mat3_mul(
-        &rot_z(params.spin_z_deg),
-        &mat3_mul(&rot_y(params.tilt_y_deg), &rot_x(params.tilt_x_deg)),
-    );
-    let r_total = mat3_mul(&r_euler, &r_align);
+    // Apply user orientation: quaternion (gimbal-lock-free) when provided, else Euler ZYX
+    let r_user = match params.orientation_quat {
+        Some(q) => quat_to_mat3(q),
+        None => mat3_mul(
+            &rot_z(params.spin_z_deg),
+            &mat3_mul(&rot_y(params.tilt_y_deg), &rot_x(params.tilt_x_deg)),
+        ),
+    };
+    let r_total = mat3_mul(&r_user, &r_align);
     let rb = mat3_mul(&r_total, &b_mat);
 
     // Compute per-axis HKL bounds from direct cell lengths and d_min so elongated cells

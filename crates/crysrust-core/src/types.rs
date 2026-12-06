@@ -341,6 +341,9 @@ pub struct LaueParams {
     pub spin_z_deg: f64,
     #[serde(default = "default_max_hkl")]
     pub max_hkl: i32,
+    /// Optional unit quaternion [x, y, z, w] applied after zone-axis alignment (replaces Euler angles when present, avoiding gimbal lock).
+    #[serde(default)]
+    pub orientation_quat: Option<[f64; 4]>,
 }
 
 fn default_laue_lmin() -> f64 {
@@ -380,6 +383,7 @@ impl Default for LaueParams {
             tilt_y_deg: 0.0,
             spin_z_deg: 0.0,
             max_hkl: 12,
+            orientation_quat: None,
         }
     }
 }

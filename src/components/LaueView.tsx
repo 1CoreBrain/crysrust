@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
+import * as THREE from "three";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
 
 interface Props {
@@ -15,10 +16,37 @@ function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
   return `hsl(${hue.toFixed(0)}, 92%, 64%)`;
 }
 
-function wrapAngle180(deg: number): number {
-  let a = ((deg + 180) % 360 + 360) % 360 - 180;
-  if (Math.abs(a + 180) < 1e-6) a = 180;
-  return Math.round(a * 2) / 2;
+function eulerDegToQuat(tx: number, ty: number, sz: number): THREE.Quaternion {
+  // Matches Rust R_z(sz) * R_y(ty) * R_x(tx) => Three.js Euler order "ZYX"
+  const e = new THREE.Euler(
+    THREE.MathUtils.degToRad(tx),
+    THREE.MathUtils.degToRad(ty),
+    THREE.MathUtils.degToRad(sz),
+    "ZYX"
+  );
+  return new THREE.Quaternion().setFromEuler(e);
+}
+
+function quatToEulerDeg(q: THREE.Quaternion): { tx: number; ty: number; sz: number } {
+  const e = new THREE.Euler().setFromQuaternion(q, "ZYX");
+  const roundHalf = (deg: number) => Math.round(deg * 2) / 2;
+  return {
+    tx: roundHalf(THREE.MathUtils.radToDeg(e.x)),
+    ty: roundHalf(THREE.MathUtils.radToDeg(e.y)),
+    sz: roundHalf(THREE.MathUtils.radToDeg(e.z)),
+  };
+}
+
+function getCurrentQuat(p: LaueParams): THREE.Quaternion {
+  if (p.orientation_quat) {
+    return new THREE.Quaternion(
+      p.orientation_quat[0],
+      p.orientation_quat[1],
+      p.orientation_quat[2],
+      p.orientation_quat[3]
+    ).normalize();
+  }
+  return eulerDegToQuat(p.tilt_x_deg, p.tilt_y_deg, p.spin_z_deg);
 }
 
 export const LaueView: React.FC<Props> = ({
@@ -32,18 +60,16 @@ export const LaueView: React.FC<Props> = ({
   const [showLabels, setShowLabels] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Drag state stored in refs for 60fps smooth updates without stale closures
+  // Incremental quaternion drag state: zero gimbal lock, zero rotation limit
   const dragRef = useRef<{
     active: boolean;
     mode: "tilt" | "spin";
-    startX: number;
-    startY: number;
-    startTiltX: number;
-    startTiltY: number;
-    startSpinZ: number;
+    lastX: number;
+    lastY: number;
     centerX: number;
     centerY: number;
-    startAngleRad: number;
+    lastAngleRad: number;
+    quat: THREE.Quaternion;
   } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -121,34 +147,49 @@ export const LaueView: React.FC<Props> = ({
     }
   }, [result, params.lambda_min, params.lambda_max, hoveredSpot, showLabels]);
 
-  // Global mousemove/mouseup listeners while dragging so cursor can leave canvas smoothly
+  // Global mousemove/mouseup listeners for unrestricted screen-space quaternion tumbling
   useEffect(() => {
+    const axisX = new THREE.Vector3(1, 0, 0);
+    const axisY = new THREE.Vector3(0, 1, 0);
+    const axisZ = new THREE.Vector3(0, 0, 1);
+
     const onWindowMouseMove = (e: MouseEvent) => {
       const d = dragRef.current;
       if (!d || !d.active) return;
 
+      if (d.mode === "spin") {
+        const ang = Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX);
+        const deltaRad = ang - d.lastAngleRad;
+        d.lastAngleRad = ang;
+        const qSpin = new THREE.Quaternion().setFromAxisAngle(axisZ, -deltaRad);
+        d.quat.premultiply(qSpin).normalize();
+      } else {
+        const sensitivity = THREE.MathUtils.degToRad(0.25);
+        const dx = e.clientX - d.lastX;
+        const dy = e.clientY - d.lastY;
+        d.lastX = e.clientX;
+        d.lastY = e.clientY;
+        // Screen-space incremental rotation: spots always follow cursor regardless of orientation
+        const qY = new THREE.Quaternion().setFromAxisAngle(axisY, -dx * sensitivity);
+        const qX = new THREE.Quaternion().setFromAxisAngle(axisX, -dy * sensitivity);
+        d.quat.premultiply(qX).premultiply(qY).normalize();
+      }
+
       if (rafRef.current !== null) return;
       rafRef.current = requestAnimationFrame(() => {
         rafRef.current = null;
+        const activeDrag = dragRef.current;
+        if (!activeDrag) return;
+        const q = activeDrag.quat;
+        const euler = quatToEulerDeg(q);
         const cur = paramsRef.current;
-        if (d.mode === "spin") {
-          const ang = Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX);
-          const deltaDeg = ((ang - d.startAngleRad) * 180) / Math.PI;
-          onChangeParams({
-            ...cur,
-            spin_z_deg: wrapAngle180(d.startSpinZ - deltaDeg),
-          });
-        } else {
-          // Left-drag: spots follow cursor direction naturally in both Back-Reflection and Transmission
-          const sensitivity = 0.25; // deg per pixel
-          const dx = e.clientX - d.startX;
-          const dy = e.clientY - d.startY;
-          onChangeParams({
-            ...cur,
-            tilt_y_deg: wrapAngle180(d.startTiltY - dx * sensitivity),
-            tilt_x_deg: wrapAngle180(d.startTiltX - dy * sensitivity),
-          });
-        }
+        onChangeParams({
+          ...cur,
+          tilt_x_deg: euler.tx,
+          tilt_y_deg: euler.ty,
+          spin_z_deg: euler.sz,
+          orientation_quat: [q.x, q.y, q.z, q.w],
+        });
       });
     };
 
@@ -182,14 +223,12 @@ export const LaueView: React.FC<Props> = ({
     dragRef.current = {
       active: true,
       mode: isSpin ? "spin" : "tilt",
-      startX: e.clientX,
-      startY: e.clientY,
-      startTiltX: params.tilt_x_deg,
-      startTiltY: params.tilt_y_deg,
-      startSpinZ: params.spin_z_deg,
+      lastX: e.clientX,
+      lastY: e.clientY,
       centerX,
       centerY,
-      startAngleRad: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+      lastAngleRad: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+      quat: getCurrentQuat(params),
     };
     setHoveredSpot(null);
     setIsDragging(true);
@@ -197,10 +236,20 @@ export const LaueView: React.FC<Props> = ({
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    const delta = e.deltaY > 0 ? 2 : -2;
+    const deltaRad = THREE.MathUtils.degToRad(e.deltaY > 0 ? 2 : -2);
+    const q = getCurrentQuat(params);
+    const qSpin = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 0, 1),
+      deltaRad
+    );
+    q.premultiply(qSpin).normalize();
+    const euler = quatToEulerDeg(q);
     onChangeParams({
       ...params,
-      spin_z_deg: wrapAngle180(params.spin_z_deg + delta),
+      tilt_x_deg: euler.tx,
+      tilt_y_deg: euler.ty,
+      spin_z_deg: euler.sz,
+      orientation_quat: [q.x, q.y, q.z, q.w],
     });
   };
 
@@ -231,6 +280,15 @@ export const LaueView: React.FC<Props> = ({
       }
     }
     setHoveredSpot(closest);
+  };
+
+  const updateEulerSlider = (patch: Partial<Pick<LaueParams, "tilt_x_deg" | "tilt_y_deg" | "spin_z_deg">>) => {
+    const next = { ...params, ...patch };
+    const q = eulerDegToQuat(next.tilt_x_deg, next.tilt_y_deg, next.spin_z_deg);
+    onChangeParams({
+      ...next,
+      orientation_quat: [q.x, q.y, q.z, q.w],
+    });
   };
 
   return (
@@ -286,8 +344,8 @@ export const LaueView: React.FC<Props> = ({
             <div>
               {params.mode === "back_reflection" ? "Back-Reflection" : "Transmission"} Laue
               &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Zone [
-              {params.zone_axis.join(" ")}] &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag or Wheel:
-              spin
+              {params.zone_axis.join(" ")}] &nbsp;|&nbsp; Drag: free 3D tilt • Shift/Right-drag or
+              Wheel: spin
             </div>
           )}
         </div>
@@ -350,6 +408,7 @@ export const LaueView: React.FC<Props> = ({
                     tilt_x_deg: 0,
                     tilt_y_deg: 0,
                     spin_z_deg: 0,
+                    orientation_quat: null,
                   })
                 }
               >
@@ -371,7 +430,7 @@ export const LaueView: React.FC<Props> = ({
                     number,
                   ];
                   next[idx] = parseFloat(e.target.value) || 0;
-                  onChangeParams({ ...params, zone_axis: next });
+                  onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
                 }}
               />
             ))}
@@ -388,9 +447,7 @@ export const LaueView: React.FC<Props> = ({
             max={180}
             step={0.5}
             value={params.tilt_x_deg}
-            onChange={(e) =>
-              onChangeParams({ ...params, tilt_x_deg: parseFloat(e.target.value) })
-            }
+            onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
           />
         </div>
 
@@ -404,9 +461,7 @@ export const LaueView: React.FC<Props> = ({
             max={180}
             step={0.5}
             value={params.tilt_y_deg}
-            onChange={(e) =>
-              onChangeParams({ ...params, tilt_y_deg: parseFloat(e.target.value) })
-            }
+            onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
           />
         </div>
 
@@ -420,9 +475,7 @@ export const LaueView: React.FC<Props> = ({
             max={180}
             step={1}
             value={params.spin_z_deg}
-            onChange={(e) =>
-              onChangeParams({ ...params, spin_z_deg: parseFloat(e.target.value) })
-            }
+            onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
           />
         </div>
 

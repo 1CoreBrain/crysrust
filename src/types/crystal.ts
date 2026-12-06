@@ -145,6 +145,7 @@ export interface LaueParams {
   tilt_y_deg: number;
   spin_z_deg: number;
   max_hkl: number;
+  orientation_quat?: [number, number, number, number] | null;
 }
 
 export interface LaueSpot {
