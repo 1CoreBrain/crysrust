@@ -1,0 +1,20 @@
+[package]
+name = "crysrust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "CrysRust: Open-source crystallography, 3D structure, powder XRD & Laue diffraction desktop application"
+
+[lib]
+name = "crysrust_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+crysrust-core = { path = "../crates/crysrust-core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

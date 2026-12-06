@@ -1,0 +1,13 @@
+[package]
+name = "crysrust-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Clean-room crystallography, 3D structure, powder XRD, and single-crystal Laue diffraction engine in Rust"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+once_cell = "1"

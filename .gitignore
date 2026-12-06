@@ -1,0 +1,16 @@
+# Rust / Cargo
+/target
+src-tauri/target
+**/*.rs.bk
+
+# Node / Vite
+node_modules
+dist
+dist-ssr
+*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
