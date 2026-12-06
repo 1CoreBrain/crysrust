@@ -139,14 +139,14 @@ export const LaueView: React.FC<Props> = ({
             spin_z_deg: wrapAngle180(d.startSpinZ - deltaDeg),
           });
         } else {
-          // Left-drag: horizontal drags tilt around Y, vertical drags tilt around X
+          // Left-drag: spots follow cursor direction naturally in both Back-Reflection and Transmission
           const sensitivity = 0.25; // deg per pixel
           const dx = e.clientX - d.startX;
           const dy = e.clientY - d.startY;
           onChangeParams({
             ...cur,
-            tilt_y_deg: wrapAngle180(d.startTiltY + dx * sensitivity),
-            tilt_x_deg: wrapAngle180(d.startTiltX + dy * sensitivity),
+            tilt_y_deg: wrapAngle180(d.startTiltY - dx * sensitivity),
+            tilt_x_deg: wrapAngle180(d.startTiltX - dy * sensitivity),
           });
         }
       });
