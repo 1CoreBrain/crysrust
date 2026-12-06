@@ -91,6 +91,25 @@ fn pick_writable_webview_dir(app: &tauri::App) -> Option<PathBuf> {
     candidates.into_iter().find(|dir| dir_is_writable(dir))
 }
 
+const LOGO_NORDIC: &[u8] = include_bytes!("../../public/logos/nordic-light.png");
+const LOGO_OBSIDIAN: &[u8] = include_bytes!("../../public/logos/obsidian-rust.png");
+const LOGO_ALABASTER: &[u8] = include_bytes!("../../public/logos/alabaster-paper.png");
+
+fn logo_bytes_for_theme(theme_id: &str) -> &'static [u8] {
+    match theme_id {
+        "obsidian-rust" => LOGO_OBSIDIAN,
+        "alabaster-paper" => LOGO_ALABASTER,
+        _ => LOGO_NORDIC,
+    }
+}
+
+#[tauri::command]
+fn cmd_set_window_icon(window: tauri::Window, theme_id: String) -> Result<(), String> {
+    let img = tauri::image::Image::from_bytes(logo_bytes_for_theme(&theme_id))
+        .map_err(|e| e.to_string())?;
+    window.set_icon(img).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -101,7 +120,10 @@ pub fn run() {
                 if let Some(dir) = data_dir {
                     builder = builder.data_directory(dir);
                 }
-                builder.build()?;
+                let win = builder.build()?;
+                if let Ok(img) = tauri::image::Image::from_bytes(LOGO_OBSIDIAN) {
+                    let _ = win.set_icon(img);
+                }
             }
             Ok(())
         })
@@ -113,6 +135,7 @@ pub fn run() {
             cmd_build_scene_3d,
             cmd_simulate_powder_xrd,
             cmd_simulate_laue,
+            cmd_set_window_icon,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CrysRust Tauri application");

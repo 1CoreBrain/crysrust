@@ -6,6 +6,7 @@ import {
   listSamples,
   loadSample,
   parseStructure,
+  setWindowIcon,
   simulateLaue,
   simulatePowderXRD,
 } from "./api/client";
@@ -81,6 +82,12 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", themeId);
     localStorage.setItem("crysrust-theme", themeId);
+    // Sync HTML favicon + native OS window/taskbar icon to match active theme
+    const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (link) {
+      link.href = `/logos/${themeId}.png`;
+    }
+    setWindowIcon(themeId).catch(() => {});
   }, [themeId]);
 
   const [samples, setSamples] = useState<SampleInfo[]>([]);

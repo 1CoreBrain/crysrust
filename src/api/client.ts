@@ -62,3 +62,8 @@ export async function simulateLaue(
 ): Promise<LaueResult> {
   return invoke<LaueResult>("cmd_simulate_laue", { structure, params });
 }
+
+export async function setWindowIcon(themeId: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  return invoke<void>("cmd_set_window_icon", { themeId });
+}
