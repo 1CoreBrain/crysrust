@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Line, TrackballControls } from "@react-three/drei";
+import { Line } from "@react-three/drei";
 import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
@@ -20,7 +20,7 @@ interface AxisScreenVec {
   z: number;
 }
 
-function DualColorBonds({ scene }: { scene: Scene3D }) {
+const DualColorBonds = React.memo(function DualColorBonds({ scene }: { scene: Scene3D }) {
   const segments = useMemo(() => {
     const up = new THREE.Vector3(0, 1, 0);
     return scene.bonds.flatMap((bond, idx) => {
@@ -50,9 +50,9 @@ function DualColorBonds({ scene }: { scene: Scene3D }) {
       ))}
     </group>
   );
-}
+});
 
-function PolyhedronMesh({ poly }: { poly: Polyhedron3D }) {
+const PolyhedronMesh = React.memo(function PolyhedronMesh({ poly }: { poly: Polyhedron3D }) {
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
     const positions: number[] = [];
@@ -88,13 +88,20 @@ function PolyhedronMesh({ poly }: { poly: Polyhedron3D }) {
       ))}
     </group>
   );
-}
+});
 
 interface CameraCommand {
   preset: [number, number, number] | "default";
   nonce: number;
 }
 
+/**
+ * Direct screen-space quaternion 3D camera controller:
+ * - Left-drag: pure pitch/yaw in camera's current screen frame (no polar lock, no unwanted Z-roll, no slippery drift)
+ * - Shift + Left-drag: in-plane roll around viewing axis
+ * - Right-drag / Middle-drag: pan
+ * - Wheel: zoom
+ */
 function CameraController({
   command,
   scene,
@@ -104,8 +111,8 @@ function CameraController({
   scene: Scene3D;
   onAxesUpdate: (axes: AxisScreenVec[]) => void;
 }) {
-  const { camera } = useThree();
-  const controlsRef = useRef<any>(null);
+  const { camera, gl } = useThree();
+  const targetRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0, 0));
   const lastQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion(9, 9, 9, 9));
 
   const unitAxes = useMemo(() => {
@@ -118,12 +125,115 @@ function CameraController({
   }, [scene.lattice_vectors]);
 
   React.useEffect(() => {
-    // Force axis gizmo refresh when crystal changes
     lastQuatRef.current.set(9, 9, 9, 9);
   }, [unitAxes]);
 
+  React.useEffect(() => {
+    const dom = gl.domElement;
+    let mode: "none" | "rotate" | "spin" | "pan" = "none";
+    let lastX = 0;
+    let lastY = 0;
+    let lastAngle = 0;
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button === 0 && e.shiftKey) {
+        mode = "spin";
+        const rect = dom.getBoundingClientRect();
+        lastAngle = Math.atan2(
+          e.clientY - (rect.top + rect.height / 2),
+          e.clientX - (rect.left + rect.width / 2)
+        );
+      } else if (e.button === 0) {
+        mode = "rotate";
+      } else if (e.button === 2 || e.button === 1) {
+        mode = "pan";
+      } else {
+        return;
+      }
+      lastX = e.clientX;
+      lastY = e.clientY;
+      dom.style.cursor = "grabbing";
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (mode === "none") return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      const target = targetRef.current;
+      const offset = camera.position.clone().sub(target);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+
+      if (mode === "rotate") {
+        const speed = 0.007; // radians per pixel
+        const qYaw = new THREE.Quaternion().setFromAxisAngle(up, -dx * speed);
+        const qPitch = new THREE.Quaternion().setFromAxisAngle(right, -dy * speed);
+        const q = qYaw.multiply(qPitch);
+        offset.applyQuaternion(q);
+        camera.up.applyQuaternion(q).normalize();
+        camera.position.copy(target).add(offset);
+        camera.lookAt(target);
+      } else if (mode === "spin") {
+        const rect = dom.getBoundingClientRect();
+        const ang = Math.atan2(
+          e.clientY - (rect.top + rect.height / 2),
+          e.clientX - (rect.left + rect.width / 2)
+        );
+        const dAng = ang - lastAngle;
+        lastAngle = ang;
+        const qRoll = new THREE.Quaternion().setFromAxisAngle(fwd, -dAng);
+        camera.up.applyQuaternion(qRoll).normalize();
+        camera.lookAt(target);
+      } else if (mode === "pan") {
+        const dist = offset.length();
+        const panScale = dist * 0.0015;
+        const shift = right.multiplyScalar(-dx * panScale).add(up.multiplyScalar(dy * panScale));
+        target.add(shift);
+        camera.position.add(shift);
+      }
+    };
+
+    const onMouseUp = () => {
+      if (mode !== "none") {
+        mode = "none";
+        dom.style.cursor = "grab";
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const target = targetRef.current;
+      const offset = camera.position.clone().sub(target);
+      const factor = Math.exp(e.deltaY * 0.0012);
+      const newLen = THREE.MathUtils.clamp(offset.length() * factor, 2.5, 250);
+      offset.setLength(newLen);
+      camera.position.copy(target).add(offset);
+    };
+
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+
+    dom.style.cursor = "grab";
+    dom.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    dom.addEventListener("wheel", onWheel, { passive: false });
+    dom.addEventListener("contextmenu", onContextMenu);
+
+    return () => {
+      dom.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      dom.removeEventListener("wheel", onWheel);
+      dom.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, [camera, gl]);
+
   useFrame(() => {
-    if (camera.quaternion.angleTo(lastQuatRef.current) < 0.002) return;
+    if (camera.quaternion.angleTo(lastQuatRef.current) < 0.004) return;
     lastQuatRef.current.copy(camera.quaternion);
     const invQ = camera.quaternion.clone().invert();
     const projected: AxisScreenVec[] = unitAxes.map((ax) => {
@@ -132,7 +242,7 @@ function CameraController({
         label: ax.label,
         color: ax.color,
         x: v.x,
-        y: -v.y, // SVG Y points down
+        y: -v.y,
         z: v.z,
       };
     });
@@ -142,6 +252,7 @@ function CameraController({
 
   React.useEffect(() => {
     if (!command) return;
+    targetRef.current.set(0, 0, 0);
     if (command.preset === "default") {
       camera.position.set(12, 10, 14);
       camera.up.set(0, 1, 0);
@@ -166,22 +277,10 @@ function CameraController({
       }
       camera.lookAt(0, 0, 0);
     }
-    if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0, 0);
-      controlsRef.current.update();
-    }
+    lastQuatRef.current.set(9, 9, 9, 9);
   }, [command, scene, camera]);
 
-  return (
-    <TrackballControls
-      ref={controlsRef}
-      makeDefault
-      rotateSpeed={2.8}
-      zoomSpeed={1.2}
-      panSpeed={0.8}
-      dynamicDampingFactor={0.14}
-    />
-  );
+  return null;
 }
 
 const AxisReferenceOverlay: React.FC<{ axes: AxisScreenVec[] }> = ({ axes }) => {
