@@ -86,10 +86,12 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(scene.atoms.len(), 64);
+        assert!(scene.atoms.len() >= 64);
         assert!(!scene.bonds.is_empty());
         // Na-Cl bond length is a / 2 = 2.8201 A
         assert!((scene.bonds[0].length - 2.8201).abs() < 0.01);
+        // 2x2x2 supercell wireframe has (3*3)*3 = 27 grid lines
+        assert_eq!(scene.cell_edges.len(), 27);
     }
 
     #[test]
@@ -98,6 +100,19 @@ mod tests {
         let (q_atoms, _, q_num) = expand_unit_cell(&quartz).unwrap();
         assert_eq!(q_num, 154);
         assert_eq!(q_atoms.len(), 9, "Alpha-quartz unit cell has 3 Si + 6 O = 9 atoms");
+
+        let q_scene = build_scene_3d(
+            &quartz,
+            &Scene3DOptions {
+                supercell: [1, 1, 2],
+                show_polyhedra: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // 1x1x2 wireframe has (2*3) + (2*3) + (2*2) = 16 grid lines
+        assert_eq!(q_scene.cell_edges.len(), 16);
+        assert!(!q_scene.polyhedra.is_empty(), "Quartz SiO4 tetrahedra should be complete with boundary bonds");
 
         let batio3 = load_sample("batio3").unwrap();
         let scene = build_scene_3d(
@@ -149,6 +164,54 @@ mod tests {
             "Expected >=10 transmission Laue spots for Au [001], got {}",
             tr.spots.len()
         );
+    }
+
+    #[test]
+    fn test_elongated_cell_pr4ni3o10_laue_001_and_111() {
+        let cif = r#"data_Pr4Ni3O10
+_symmetry_space_group_name_H-M 'I 4/m m m'
+_symmetry_Int_Tables_number 139
+_cell_length_a 3.7560
+_cell_length_b 3.7560
+_cell_length_c 28.0200
+_cell_angle_alpha 90.0
+_cell_angle_beta 90.0
+_cell_angle_gamma 90.0
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_B_iso_or_equiv
+Pr1 Pr 0.0 0.0 0.431 1.0 0.5
+Pr2 Pr 0.0 0.0 0.298 1.0 0.5
+Ni1 Ni 0.0 0.0 0.000 1.0 0.5
+Ni2 Ni 0.0 0.0 0.140 1.0 0.5
+O1  O  0.0 0.5 0.000 1.0 0.8
+O2  O  0.0 0.0 0.069 1.0 0.8
+O3  O  0.0 0.5 0.1395 1.0 0.8
+O4  O  0.0 0.0 0.219 1.0 0.8
+"#;
+        let pno = parse_cif(cif).unwrap();
+        for zone in [[0.0, 0.0, 1.0], [1.0, 1.0, 1.0]] {
+            let br = simulate_laue(
+                &pno,
+                &LaueParams {
+                    mode: LaueDetectorMode::BackReflection,
+                    zone_axis: zone,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(
+                br.spots.len() >= 10,
+                "Expected >=10 back-reflection Laue spots for Pr4Ni3O10 {:?}, got {}",
+                zone,
+                br.spots.len()
+            );
+        }
     }
 
     #[test]

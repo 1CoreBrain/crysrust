@@ -375,3 +375,43 @@ table.peak-table td {
 table.peak-table tr:hover {
   background: var(--accent-dim);
 }
+
+.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s;
+}
+
+.sortable-th:hover {
+  color: var(--accent);
+}
+
+.sort-arrow {
+  font-size: 10px;
+  color: var(--accent);
+  opacity: 0.85;
+}
+
+.split-handle {
+  height: 9px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  cursor: row-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.split-handle:hover {
+  background: var(--accent-dim);
+}
+
+.split-grip {
+  width: 44px;
+  height: 3px;
+  border-radius: 2px;
+  background: #475569;
+}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
 
@@ -10,6 +10,8 @@ interface Props {
 }
 
 type AxisMode = "two_theta" | "d_spacing" | "q";
+type SortKey = "hkl" | "two_theta" | "d_spacing" | "q" | "intensity" | "multiplicity";
+type SortDir = "asc" | "desc";
 
 const RADIATIONS: { id: string; label: string; ka1: number; ka2: number }[] = [
   { id: "cu", label: "Cu Kα (1.5406 Å)", ka1: 1.540598, ka2: 1.544426 },
@@ -31,11 +33,54 @@ export const PowderXRDView: React.FC<Props> = ({
     params.wavelength.toString()
   );
 
+  // Peak table sorting state
+  const [sortKey, setSortKey] = useState<SortKey>("two_theta");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+
+  // Draggable split ratio (% of viewport height occupied by the XRD plot)
+  const [plotPercent, setPlotPercent] = useState<number>(64);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
   const handleResetAll = () => {
     setAxis("two_theta");
     setSourceMode("cu");
     setCustomLambdaText("1.540598");
+    setSortKey("two_theta");
+    setSortDir("asc");
+    setPlotPercent(64);
     onReset();
+  };
+
+  const handleHeaderSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "intensity" ? "desc" : "asc");
+    }
+  };
+
+  const handleSplitterMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const container = viewportRef.current;
+    if (!container) return;
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const pct = ((moveEvent.clientY - rect.top) / rect.height) * 100;
+      setPlotPercent(Math.max(20, Math.min(85, pct)));
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      document.body.style.cursor = "";
+    };
+
+    document.body.style.cursor = "row-resize";
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
   };
 
   const chart = useMemo(() => {
@@ -105,6 +150,46 @@ export const PowderXRDView: React.FC<Props> = ({
     [result]
   );
 
+  const sortedPeaks = useMemo(() => {
+    const copy = [...ka1Peaks];
+    const mult = sortDir === "asc" ? 1 : -1;
+    copy.sort((a, b) => {
+      let va = 0;
+      let vb = 0;
+      switch (sortKey) {
+        case "hkl":
+        case "q":
+          // Clicking (h,k,l) or Q sorts by |Q|
+          va = Math.abs(a.q);
+          vb = Math.abs(b.q);
+          break;
+        case "two_theta":
+          va = a.two_theta;
+          vb = b.two_theta;
+          break;
+        case "d_spacing":
+          va = a.d_spacing;
+          vb = b.d_spacing;
+          break;
+        case "intensity":
+          va = a.intensity;
+          vb = b.intensity;
+          break;
+        case "multiplicity":
+          va = a.multiplicity;
+          vb = b.multiplicity;
+          break;
+      }
+      return (va - vb) * mult;
+    });
+    return copy;
+  }, [ka1Peaks, sortKey, sortDir]);
+
+  const sortIndicator = (key: SortKey) => {
+    if (sortKey !== key) return " ↕";
+    return sortDir === "asc" ? " ▲" : " ▼";
+  };
+
   const axisLabel =
     axis === "two_theta"
       ? "2θ (degrees)"
@@ -143,14 +228,15 @@ export const PowderXRDView: React.FC<Props> = ({
 
   return (
     <div className="workspace">
-      <div className="viewport">
+      <div className="viewport" ref={viewportRef}>
+        {/* Top Resizable Plot Pane */}
         <div
           style={{
-            flex: 1,
-            padding: 14,
+            height: `${plotPercent}%`,
+            padding: "14px 14px 8px 14px",
             display: "flex",
             flexDirection: "column",
-            minHeight: 0,
+            minHeight: 120,
           }}
         >
           <div
@@ -191,6 +277,7 @@ export const PowderXRDView: React.FC<Props> = ({
             <div
               style={{
                 flex: 1,
+                minHeight: 0,
                 position: "relative",
                 background: "#090d14",
                 border: "1px solid var(--border)",
@@ -199,6 +286,7 @@ export const PowderXRDView: React.FC<Props> = ({
             >
               <svg
                 viewBox={`0 0 ${chart.W} ${chart.H}`}
+                preserveAspectRatio="none"
                 style={{ width: "100%", height: "100%", display: "block" }}
               >
                 {[0, 25, 50, 75, 100].map((yVal) => (
@@ -350,21 +438,48 @@ export const PowderXRDView: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Peak Table */}
-        <div className="peak-table-wrap">
+        {/* Draggable Horizontal Splitter */}
+        <div
+          className="split-handle"
+          onMouseDown={handleSplitterMouseDown}
+          title="Drag to resize XRD plot and peak table"
+        >
+          <div className="split-grip" />
+        </div>
+
+        {/* Bottom Resizable & Sortable Peak Table */}
+        <div className="peak-table-wrap" style={{ flex: 1, height: "auto", minHeight: 80 }}>
           <table className="peak-table">
             <thead>
               <tr>
-                <th>(h k l)</th>
-                <th>2θ (°)</th>
-                <th>d (Å)</th>
-                <th>Q (Å⁻¹)</th>
-                <th>I / I₀ (%)</th>
-                <th>Mult</th>
+                {(
+                  [
+                    ["hkl", "(h k l)"],
+                    ["two_theta", "2θ (°)"],
+                    ["d_spacing", "d (Å)"],
+                    ["q", "Q (Å⁻¹)"],
+                    ["intensity", "I / I₀ (%)"],
+                    ["multiplicity", "Mult"],
+                  ] as [SortKey, string][]
+                ).map(([key, label]) => (
+                  <th
+                    key={key}
+                    className="sortable-th"
+                    onClick={() => handleHeaderSort(key)}
+                    title={
+                      key === "hkl"
+                        ? "Sort by |Q| magnitude"
+                        : `Sort by ${label}`
+                    }
+                  >
+                    {label}
+                    <span className="sort-arrow">{sortIndicator(key)}</span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {ka1Peaks.slice(0, 60).map((p, idx) => (
+              {sortedPeaks.slice(0, 120).map((p, idx) => (
                 <tr
                   key={idx}
                   onMouseEnter={() => setHoveredPeak(p)}

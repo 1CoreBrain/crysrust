@@ -325,40 +325,114 @@ pub fn build_scene_3d(
     let nb = options.supercell[1].clamp(1, 5);
     let nc = options.supercell[2].clamp(1, 5);
 
-    // Center the supercell around the origin for comfortable OrbitControls viewing
+    // Center the supercell around the origin for comfortable viewing
     let center_f = [na as f64 * 0.5, nb as f64 * 0.5, nc as f64 * 0.5];
     let center_c = mat3_mul_vec(&m, center_f);
 
     let mut atoms: Vec<ExpandedAtom> = Vec::with_capacity(unit_atoms.len() * na * nb * nc);
-    for ia in 0..na {
-        for ib in 0..nb {
-            for ic in 0..nc {
+    let boundary_eps = 1e-4;
+    let merge_tol_ang = 0.05;
+
+    let push_unique_atom = |atoms: &mut Vec<ExpandedAtom>, ua: &ExpandedAtom, f: Vec3| {
+        let c = sub(mat3_mul_vec(&m, f), center_c);
+        for existing in atoms.iter() {
+            if existing.element == ua.element && norm(sub(existing.cart, c)) < merge_tol_ang {
+                return;
+            }
+        }
+        let idx = atoms.len();
+        atoms.push(ExpandedAtom {
+            index: idx,
+            label: ua.label.clone(),
+            element: ua.element.clone(),
+            fract: f,
+            cart: c,
+            occupancy: ua.occupancy,
+            u_iso: ua.u_iso,
+            color: ua.color.clone(),
+            radius: ua.radius,
+            covalent_radius: ua.covalent_radius,
+        });
+    };
+
+    // 1. Populate supercell [0, na] x [0, nb] x [0, nc], including atoms on outer faces/edges/corners (f == 0 -> f == n)
+    for ia in 0..=na {
+        for ib in 0..=nb {
+            for ic in 0..=nc {
                 for ua in &unit_atoms {
+                    if (ia == na && ua.fract[0] > boundary_eps)
+                        || (ib == nb && ua.fract[1] > boundary_eps)
+                        || (ic == nc && ua.fract[2] > boundary_eps)
+                    {
+                        continue;
+                    }
                     let f = [
                         ua.fract[0] + ia as f64,
                         ua.fract[1] + ib as f64,
                         ua.fract[2] + ic as f64,
                     ];
-                    let c = sub(mat3_mul_vec(&m, f), center_c);
-                    let idx = atoms.len();
-                    atoms.push(ExpandedAtom {
-                        index: idx,
-                        label: ua.label.clone(),
-                        element: ua.element.clone(),
-                        fract: f,
-                        cart: c,
-                        occupancy: ua.occupancy,
-                        u_iso: ua.u_iso,
-                        color: ua.color.clone(),
-                        radius: ua.radius,
-                        covalent_radius: ua.covalent_radius,
-                    });
+                    push_unique_atom(&mut atoms, ua, f);
                 }
             }
         }
     }
 
-    // Build bonds within the displayed supercell
+    // 2. Complete covalent/coordination bonds across periodic boundaries for atoms inside the supercell
+    //    so no boundary atom is left with missing bonds or dangling unbonded ligands.
+    let base_count = atoms.len();
+    let mut extra_boundary_atoms: Vec<(ExpandedAtom, Vec3)> = Vec::new();
+    for i in 0..base_count {
+        let a_i = &atoms[i];
+        let base_ia = a_i.fract[0].floor() as i32;
+        let base_ib = a_i.fract[1].floor() as i32;
+        let base_ic = a_i.fract[2].floor() as i32;
+
+        for da in -1..=1 {
+            for db in -1..=1 {
+                for dc in -1..=1 {
+                    let tia = base_ia + da;
+                    let tib = base_ib + db;
+                    let tic = base_ic + dc;
+                    // Only search periodic images outside the already-generated [0, na) x [0, nb) x [0, nc) interior
+                    let inside_interior = tia >= 0
+                        && tia < na as i32
+                        && tib >= 0
+                        && tib < nb as i32
+                        && tic >= 0
+                        && tic < nc as i32;
+                    if inside_interior {
+                        continue;
+                    }
+                    for ua in &unit_atoms {
+                        if let Some((min_d, max_d)) = bond_limits(
+                            &a_i.element,
+                            a_i.covalent_radius,
+                            &ua.element,
+                            ua.covalent_radius,
+                            &structure.bond_specs,
+                            options.bond_factor,
+                        ) {
+                            let f_cand = [
+                                ua.fract[0] + tia as f64,
+                                ua.fract[1] + tib as f64,
+                                ua.fract[2] + tic as f64,
+                            ];
+                            let c_cand = sub(mat3_mul_vec(&m, f_cand), center_c);
+                            let d = norm(sub(a_i.cart, c_cand));
+                            if d >= min_d && d <= max_d {
+                                extra_boundary_atoms.push((ua.clone(), f_cand));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (ua, f) in extra_boundary_atoms {
+        push_unique_atom(&mut atoms, &ua, f);
+    }
+
+    // 3. Build bonds between all displayed atoms
     let mut bonds: Vec<Bond3D> = Vec::new();
     let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); atoms.len()];
 
@@ -390,21 +464,25 @@ pub fn build_scene_3d(
         }
     }
 
-    // Build coordination polyhedra via 3D convex hull of ligand coordinates
+    // 4. Build coordination polyhedra via 3D convex hull of ligand coordinates (centered on interior supercell atoms)
     let mut polyhedra: Vec<Polyhedron3D> = Vec::new();
     if options.show_polyhedra {
         let min_coord = options.poly_min_coord.max(4);
-        // For polyhedra, pick atoms with >= min_coord heteronuclear (or homonuclear for elemental solids) neighbors
         let distinct_elements: HashSet<&str> =
             unit_atoms.iter().map(|a| a.element.as_str()).collect();
         let multi_element = distinct_elements.len() > 1;
 
-        for (i, nbrs) in neighbors.iter().enumerate() {
+        for i in 0..base_count {
+            let nbrs = &neighbors[i];
             if nbrs.len() < min_coord {
                 continue;
             }
-            // In multi-element oxides/halides, prefer centering polyhedra on cations (non-O, non-F, non-Cl, non-S)
-            if multi_element && matches!(atoms[i].element.as_str(), "O" | "F" | "Cl" | "Br" | "I" | "S" | "N") {
+            if multi_element
+                && matches!(
+                    atoms[i].element.as_str(),
+                    "O" | "F" | "Cl" | "Br" | "I" | "S" | "N"
+                )
+            {
                 continue;
             }
             let pts: Vec<Vec3> = nbrs.iter().map(|&j| atoms[j].cart).collect();
@@ -426,35 +504,30 @@ pub fn build_scene_3d(
     let vb = [m[0][1], m[1][1], m[2][1]];
     let vc = [m[0][2], m[1][2], m[2][2]];
 
-    // 12 edges of the primary unit cell (shifted by -center_c)
-    let corners: [Vec3; 8] = [
-        sub([0.0, 0.0, 0.0], center_c),
-        sub(va, center_c),
-        sub(vb, center_c),
-        sub(vc, center_c),
-        sub(add(va, vb), center_c),
-        sub(add(va, vc), center_c),
-        sub(add(vb, vc), center_c),
-        sub(add(add(va, vb), vc), center_c),
-    ];
-    let edge_pairs = [
-        (0, 1),
-        (0, 2),
-        (0, 3),
-        (1, 4),
-        (1, 5),
-        (2, 4),
-        (2, 6),
-        (3, 5),
-        (3, 6),
-        (4, 7),
-        (5, 7),
-        (6, 7),
-    ];
-    let cell_edges = edge_pairs
-        .iter()
-        .map(|&(a, b)| [corners[a], corners[b]])
-        .collect();
+    // 5. Full supercell unit-cell wireframe covering all na x nb x nc cells (deduplicated grid edges)
+    let grid_pt = |ia: usize, ib: usize, ic: usize| -> Vec3 {
+        let f = [ia as f64, ib as f64, ic as f64];
+        sub(mat3_mul_vec(&m, f), center_c)
+    };
+    let mut cell_edges: Vec<[Vec3; 2]> = Vec::new();
+    // Edges along a-axis
+    for ib in 0..=nb {
+        for ic in 0..=nc {
+            cell_edges.push([grid_pt(0, ib, ic), grid_pt(na, ib, ic)]);
+        }
+    }
+    // Edges along b-axis
+    for ia in 0..=na {
+        for ic in 0..=nc {
+            cell_edges.push([grid_pt(ia, 0, ic), grid_pt(ia, nb, ic)]);
+        }
+    }
+    // Edges along c-axis
+    for ia in 0..=na {
+        for ib in 0..=nb {
+            cell_edges.push([grid_pt(ia, ib, 0), grid_pt(ia, ib, nc)]);
+        }
+    }
 
     Ok(Scene3D {
         title: structure.title.clone(),
