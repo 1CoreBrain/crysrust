@@ -12,6 +12,8 @@
   "app": {
     "windows": [
       {
+        "label": "main",
+        "create": false,
         "title": "CrysRust — Crystallography & Diffraction Studio",
         "width": 1380,
         "height": 880,

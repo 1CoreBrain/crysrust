@@ -3,6 +3,8 @@ use crysrust_core::{
     simulate_powder_xrd, CrystalStructure, LaueParams, LaueResult, PowderXRDParams,
     PowderXRDResult, SampleInfo, Scene3D, Scene3DOptions,
 };
+use std::path::{Path, PathBuf};
+use tauri::{Manager, WebviewWindowBuilder};
 
 #[tauri::command]
 fn cmd_list_samples() -> Vec<SampleInfo> {
@@ -55,9 +57,54 @@ fn cmd_simulate_laue(
     simulate_laue(&structure, &params).map_err(|e| e.to_string())
 }
 
+fn dir_is_writable(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".crysrust_write_probe");
+    match std::fs::write(&probe, b"ok") {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn pick_writable_webview_dir(app: &tauri::App) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(custom) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER") {
+        if !custom.is_empty() {
+            candidates.push(PathBuf::from(custom));
+        }
+    }
+    if let Ok(local_data) = app.path().app_local_data_dir() {
+        candidates.push(local_data.join("webview"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            candidates.push(parent.join(".crysrust-webview2"));
+        }
+    }
+    candidates.push(std::env::temp_dir().join("crysrust-webview2"));
+
+    candidates.into_iter().find(|dir| dir_is_writable(dir))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = pick_writable_webview_dir(app);
+            if let Some(win_cfg) = app.config().app.windows.first().cloned() {
+                let mut builder = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+                if let Some(dir) = data_dir {
+                    builder = builder.data_directory(dir);
+                }
+                builder.build()?;
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             cmd_list_samples,
             cmd_load_sample,
