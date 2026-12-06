@@ -12,7 +12,7 @@ interface Props {
 
 interface DetectorDisplaySettings {
   spotSize: number; // multiplier 0.4 .. 2.5
-  saturation: number; // 10 .. 100
+  saturation: number; // 5 .. 100
   gamma: number; // 0.3 .. 4.0
   show000: boolean;
   intensity000: number; // % (e.g., 400)
@@ -103,8 +103,10 @@ function buildGreatCirclePoints(
 
 const MiniStereogram: React.FC<{
   axes: [[number, number, number], [number, number, number], [number, number, number]];
+  isDragging: boolean;
+  onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
   onClose: () => void;
-}> = ({ axes, onClose }) => {
+}> = ({ axes, isDragging, onMouseDown, onClose }) => {
   const [a, b, c] = axes;
   const size = 152;
   const cx = size / 2;
@@ -171,7 +173,14 @@ const MiniStereogram: React.FC<{
           <X size={13} />
         </button>
       </div>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        onMouseDown={onMouseDown}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ cursor: isDragging ? "grabbing" : "grab", display: "block" }}
+      >
         {/* Outer stereogram circle */}
         <circle
           cx={cx}
@@ -233,23 +242,25 @@ export const LaueView: React.FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [showStereogram, setShowStereogram] = useState(true);
 
-  // Collapsible sections matching SingleCrystal's Instrument (Laue), Detector & Direction
-  const [openInstrument, setOpenInstrument] = useState(true);
-  const [openDetector, setOpenDetector] = useState(true);
+  // Direction open by default; Instrument (Laue) and Detector collapsed by default
   const [openDirection, setOpenDirection] = useState(true);
+  const [openInstrument, setOpenInstrument] = useState(false);
+  const [openDetector, setOpenDetector] = useState(false);
   const [detectorDisplay, setDetectorDisplay] = useState<DetectorDisplaySettings>(
     DEFAULT_DETECTOR_SETTINGS
   );
 
-  // Incremental quaternion drag state: zero gimbal lock, zero rotation limit
+  // Incremental quaternion drag state shared by both Laue canvas (1:1 spot tracking) & Mini Stereogram (fast)
   const dragRef = useRef<{
     active: boolean;
+    source: "canvas" | "stereogram";
     mode: "tilt" | "spin";
     lastX: number;
     lastY: number;
     centerX: number;
     centerY: number;
     lastAngleRad: number;
+    radPerPx: number;
     quat: THREE.Quaternion;
   } | null>(null);
   const paramsRef = useRef(params);
@@ -300,7 +311,7 @@ export const LaueView: React.FC<Props> = ({
     ctx.lineTo(size - 12, cy);
     ctx.stroke();
 
-    // Central 000 transmitted/direct beam spot (configurable in Detector panel)
+    // Central 000 transmitted/direct beam spot
     if (detectorDisplay.show000) {
       const r000 = Math.max(
         3.5,
@@ -322,7 +333,6 @@ export const LaueView: React.FC<Props> = ({
       ctx.stroke();
     }
 
-    // Draw Laue spots using Detector Spot Size, Saturation, and Gamma
     const sat = Math.max(1, detectorDisplay.saturation);
     const gamma = Math.max(0.2, detectorDisplay.gamma);
 
@@ -350,7 +360,7 @@ export const LaueView: React.FC<Props> = ({
       }
     }
 
-    // Draw crisp (h k l) callout pill right beside the hovered spot
+    // Crisp (h k l) callout pill right beside the hovered spot
     if (hoveredSpot) {
       const sx = cx + hoveredSpot.x_mm * scale;
       const sy = cy - hoveredSpot.y_mm * scale;
@@ -396,13 +406,14 @@ export const LaueView: React.FC<Props> = ({
         const qSpin = new THREE.Quaternion().setFromAxisAngle(axisZ, -deltaRad);
         d.quat.premultiply(qSpin).normalize();
       } else {
-        const sensitivity = THREE.MathUtils.degToRad(0.25);
         const dx = e.clientX - d.lastX;
         const dy = e.clientY - d.lastY;
         d.lastX = e.clientX;
         d.lastY = e.clientY;
-        const qY = new THREE.Quaternion().setFromAxisAngle(axisY, -dx * sensitivity);
-        const qX = new THREE.Quaternion().setFromAxisAngle(axisX, -dy * sensitivity);
+        // Stereogram poles live on +z hemisphere (invert sign vs Laue spots which reflect from -z)
+        const sign = d.source === "stereogram" ? 1 : -1;
+        const qY = new THREE.Quaternion().setFromAxisAngle(axisY, sign * dx * d.radPerPx);
+        const qX = new THREE.Quaternion().setFromAxisAngle(axisX, sign * dy * d.radPerPx);
         d.quat.premultiply(qX).premultiply(qY).normalize();
       }
 
@@ -440,48 +451,80 @@ export const LaueView: React.FC<Props> = ({
     };
   }, [onChangeParams]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
 
     const rect = canvas.getBoundingClientRect();
+    const size = Math.max(240, Math.min(rect.width, rect.height));
+    const detW = result?.detector_width_mm ?? params.detector_width_mm;
+    const scalePxPerMm = (size * 0.9) / Math.max(1, detW);
+    // Exact 1:1 cursor tracking: beam deflects by 2*dAlpha => dx_px = 2 * D * scale * dAlpha
+    const radPerPx = 1 / (2 * Math.max(10, params.detector_distance_mm) * scalePxPerMm);
+
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
     const isSpin = e.shiftKey || e.button === 2;
 
     dragRef.current = {
       active: true,
+      source: "canvas",
       mode: isSpin ? "spin" : "tilt",
       lastX: e.clientX,
       lastY: e.clientY,
       centerX,
       centerY,
       lastAngleRad: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+      radPerPx,
       quat: getCurrentQuat(params),
     };
     setHoveredSpot(null);
     setIsDragging(true);
   };
 
+  const handleStereogramMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (e.button !== 0 && e.button !== 2) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const isSpin = e.shiftKey || e.button === 2;
+
+    // Fast stereographic dragging (~2 / r rad/px so poles track cursor quickly across the sphere)
+    const stereoRadiusPx = 50;
+    const radPerPx = 2.0 / stereoRadiusPx;
+
+    dragRef.current = {
+      active: true,
+      source: "stereogram",
+      mode: isSpin ? "spin" : "tilt",
+      lastX: e.clientX,
+      lastY: e.clientY,
+      centerX,
+      centerY,
+      lastAngleRad: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+      radPerPx,
+      quat: getCurrentQuat(params),
+    };
+    setHoveredSpot(null);
+    setIsDragging(true);
+  };
+
+  // Mouse wheel adjusts Cam Length (detector distance in mm)
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
-    const deltaRad = THREE.MathUtils.degToRad(e.deltaY > 0 ? 2 : -2);
-    const q = getCurrentQuat(params);
-    const qSpin = new THREE.Quaternion().setFromAxisAngle(
-      new THREE.Vector3(0, 0, 1),
-      deltaRad
-    );
-    q.premultiply(qSpin).normalize();
-    const euler = quatToEulerDeg(q);
-    onChangeParams({
-      ...params,
-      tilt_x_deg: euler.tx,
-      tilt_y_deg: euler.ty,
-      spin_z_deg: euler.sz,
-      orientation_quat: [q.x, q.y, q.z, q.w],
-    });
+    const step = e.deltaY < 0 ? 2 : -2;
+    const nextDist = Math.max(15, Math.min(100, params.detector_distance_mm + step));
+    if (nextDist !== params.detector_distance_mm) {
+      onChangeParams({
+        ...params,
+        detector_distance_mm: nextDist,
+      });
+    }
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -559,7 +602,7 @@ export const LaueView: React.FC<Props> = ({
         >
           <canvas
             ref={canvasRef}
-            onMouseDown={handleMouseDown}
+            onMouseDown={handleCanvasMouseDown}
             onMouseMove={handleMouseMove}
             onMouseLeave={() => {
               if (!dragRef.current?.active) setHoveredSpot(null);
@@ -575,10 +618,12 @@ export const LaueView: React.FC<Props> = ({
           />
         </div>
 
-        {/* Mini Stereogram on Top-Right */}
+        {/* Draggable Mini Stereogram on Top-Right */}
         {showStereogram && result?.stereogram_axes ? (
           <MiniStereogram
             axes={result.stereogram_axes}
+            isDragging={isDragging}
+            onMouseDown={handleStereogramMouseDown}
             onClose={() => setShowStereogram(false)}
           />
         ) : (
@@ -599,7 +644,7 @@ export const LaueView: React.FC<Props> = ({
           </button>
         )}
 
-        {/* Bottom HUD Overlay (detailed spot info when hovering) */}
+        {/* Bottom HUD Overlay */}
         <div className="hud-overlay">
           {hoveredSpot ? (
             <div>
@@ -613,17 +658,15 @@ export const LaueView: React.FC<Props> = ({
           ) : (
             <div>
               {params.mode === "back_reflection" ? "Back-Reflection" : "Transmission"} Laue
-              &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Zone{" "}
-              {params.zone_axis_reciprocal
-                ? `(${params.zone_axis.join(" ")})*`
-                : `[${params.zone_axis.join(" ")}]`}{" "}
-              &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag or Wheel: spin
+              &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Cam:{" "}
+              {params.detector_distance_mm} mm &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag: spin •
+              Wheel: cam length
             </div>
           )}
         </div>
       </div>
 
-      {/* Laue Controls */}
+      {/* Laue Controls: Direction (top, open) -> Instrument (Laue) (closed) -> Detector (closed) */}
       <div className="control-drawer">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div className="section-title" style={{ margin: 0 }}>
@@ -639,7 +682,7 @@ export const LaueView: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Detector Geometry */}
+        {/* Geometry Toggle */}
         <div className="field">
           <label>Geometry</label>
           <div className="btn-row">
@@ -660,7 +703,137 @@ export const LaueView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Instrument (Laue) Section */}
+        {/* 1. Direction Section (Top, Open by Default) */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <button
+            onClick={() => setOpenDirection((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "transparent",
+              border: "none",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            {openDirection ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Direction
+          </button>
+
+          {openDirection && (
+            <>
+              <div>
+                <div className="section-title" style={{ marginBottom: 6 }}>
+                  Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
+                </div>
+                <div className="grid-3" style={{ marginBottom: 6 }}>
+                  {(
+                    [
+                      ["a [100]", [1, 0, 0], false],
+                      ["b [010]", [0, 1, 0], false],
+                      ["c [001]", [0, 0, 1], false],
+                      ["a*", [1, 0, 0], true],
+                      ["b*", [0, 1, 0], true],
+                      ["c*", [0, 0, 1], true],
+                    ] as [string, [number, number, number], boolean][]
+                  ).map(([lbl, vec, recip]) => (
+                    <button
+                      key={lbl}
+                      className="btn"
+                      style={{ padding: "5px 6px", fontSize: 11.5 }}
+                      onClick={() => setZonePreset(vec, recip)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid-2" style={{ marginBottom: 6 }}>
+                  <button
+                    className="btn"
+                    style={{ padding: "5px 6px", fontSize: 11.5 }}
+                    onClick={() => setZonePreset([1, 1, 0], false)}
+                  >
+                    [110]
+                  </button>
+                  <button
+                    className="btn"
+                    style={{ padding: "5px 6px", fontSize: 11.5 }}
+                    onClick={() => setZonePreset([1, 1, 1], false)}
+                  >
+                    [111]
+                  </button>
+                </div>
+                <div className="grid-3">
+                  {[0, 1, 2].map((idx) => (
+                    <input
+                      key={idx}
+                      type="number"
+                      step={1}
+                      value={params.zone_axis[idx]}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...params.zone_axis] as [
+                          number,
+                          number,
+                          number,
+                        ];
+                        next[idx] = parseFloat(e.target.value) || 0;
+                        onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="field">
+                <label>
+                  Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={0.5}
+                  value={params.tilt_x_deg}
+                  onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
+                />
+              </div>
+
+              <div className="field">
+                <label>
+                  Tilt Y <span className="val">{params.tilt_y_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={0.5}
+                  value={params.tilt_y_deg}
+                  onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
+                />
+              </div>
+
+              <div className="field">
+                <label>
+                  Spin Z <span className="val">{params.spin_z_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={params.spin_z_deg}
+                  onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* 2. Instrument (Laue) Section (Collapsed by Default) */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <button
             onClick={() => setOpenInstrument((v) => !v)}
@@ -785,7 +958,7 @@ export const LaueView: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Detector Section */}
+        {/* 3. Detector Section (Collapsed by Default) */}
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <button
             onClick={() => setOpenDetector((v) => !v)}
@@ -911,136 +1084,6 @@ export const LaueView: React.FC<Props> = ({
                     onChange={(e) => setShowLabels(e.target.checked)}
                   />
                 </label>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Direction Section (Zone Axis + Tilt/Spin Orientation) */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <button
-            onClick={() => setOpenDirection((v) => !v)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "transparent",
-              border: "none",
-              color: "var(--text)",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
-              padding: 0,
-            }}
-          >
-            {openDirection ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            Direction
-          </button>
-
-          {openDirection && (
-            <>
-              <div>
-                <div className="section-title" style={{ marginBottom: 6 }}>
-                  Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
-                </div>
-                <div className="grid-3" style={{ marginBottom: 6 }}>
-                  {(
-                    [
-                      ["a [100]", [1, 0, 0], false],
-                      ["b [010]", [0, 1, 0], false],
-                      ["c [001]", [0, 0, 1], false],
-                      ["a*", [1, 0, 0], true],
-                      ["b*", [0, 1, 0], true],
-                      ["c*", [0, 0, 1], true],
-                    ] as [string, [number, number, number], boolean][]
-                  ).map(([lbl, vec, recip]) => (
-                    <button
-                      key={lbl}
-                      className="btn"
-                      style={{ padding: "5px 6px", fontSize: 11.5 }}
-                      onClick={() => setZonePreset(vec, recip)}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid-2" style={{ marginBottom: 6 }}>
-                  <button
-                    className="btn"
-                    style={{ padding: "5px 6px", fontSize: 11.5 }}
-                    onClick={() => setZonePreset([1, 1, 0], false)}
-                  >
-                    [110]
-                  </button>
-                  <button
-                    className="btn"
-                    style={{ padding: "5px 6px", fontSize: 11.5 }}
-                    onClick={() => setZonePreset([1, 1, 1], false)}
-                  >
-                    [111]
-                  </button>
-                </div>
-                <div className="grid-3">
-                  {[0, 1, 2].map((idx) => (
-                    <input
-                      key={idx}
-                      type="number"
-                      step={1}
-                      value={params.zone_axis[idx]}
-                      onChange={(e) => {
-                        const next: [number, number, number] = [...params.zone_axis] as [
-                          number,
-                          number,
-                          number,
-                        ];
-                        next[idx] = parseFloat(e.target.value) || 0;
-                        onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="field">
-                <label>
-                  Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={0.5}
-                  value={params.tilt_x_deg}
-                  onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
-                />
-              </div>
-
-              <div className="field">
-                <label>
-                  Tilt Y <span className="val">{params.tilt_y_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={0.5}
-                  value={params.tilt_y_deg}
-                  onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
-                />
-              </div>
-
-              <div className="field">
-                <label>
-                  Spin Z <span className="val">{params.spin_z_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={1}
-                  value={params.spin_z_deg}
-                  onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
-                />
               </div>
             </>
           )}
