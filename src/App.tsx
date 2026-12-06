@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity, Box, Download, Sparkles, Upload } from "lucide-react";
+import { Activity, Box, Download, Minus, Sparkles, Square, Upload, X } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   buildScene3D,
   exportStructure,
+  isTauriRuntime,
   listSamples,
   loadSample,
   parseStructure,
@@ -218,15 +220,15 @@ export default function App() {
     <div className="app-shell">
       {/* Left Sidebar */}
       <aside className="sidebar">
-        <div className="brand">
+        <div className="brand" data-tauri-drag-region>
           <img
             src={`/logos/${themeId}.png`}
             alt="CrysRust Logo"
             className="brand-logo"
           />
-          <div>
+          <div data-tauri-drag-region>
             <h1>CrysRust</h1>
-            <p>Rust + Tauri v2 Crystallography</p>
+            <p>Crystallography &amp; Diffraction Studio</p>
           </div>
         </div>
 
@@ -315,7 +317,18 @@ export default function App() {
 
       {/* Main Content */}
       <main className="main-area">
-        <header className="topbar">
+        <header
+          className="topbar"
+          data-tauri-drag-region
+          onDoubleClick={(e) => {
+            if (
+              isTauriRuntime() &&
+              !(e.target as HTMLElement).closest("button")
+            ) {
+              getCurrentWindow().toggleMaximize().catch(() => {});
+            }
+          }}
+        >
           <div className="tabs">
             <button
               className={`tab-btn ${activeTab === "3d" ? "active" : ""}`}
@@ -350,8 +363,34 @@ export default function App() {
                 </button>
               ))}
             </div>
-            <div className="status-pill">
-              {scene3d ? `${scene3d.title} • ${scene3d.space_group}` : "Initializing..."}
+            <div className="window-controls">
+              <button
+                className="win-btn"
+                title="Minimize"
+                onClick={() => {
+                  if (isTauriRuntime()) getCurrentWindow().minimize().catch(() => {});
+                }}
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                className="win-btn"
+                title="Maximize / Restore"
+                onClick={() => {
+                  if (isTauriRuntime()) getCurrentWindow().toggleMaximize().catch(() => {});
+                }}
+              >
+                <Square size={12} />
+              </button>
+              <button
+                className="win-btn close"
+                title="Close"
+                onClick={() => {
+                  if (isTauriRuntime()) getCurrentWindow().close().catch(() => {});
+                }}
+              >
+                <X size={14} />
+              </button>
             </div>
           </div>
         </header>
