@@ -233,9 +233,10 @@ export const LaueView: React.FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [showStereogram, setShowStereogram] = useState(true);
 
-  // Collapsible sections matching SingleCrystal's Instrument (Laue) & Detector
+  // Collapsible sections matching SingleCrystal's Instrument (Laue), Detector & Direction
   const [openInstrument, setOpenInstrument] = useState(true);
   const [openDetector, setOpenDetector] = useState(true);
+  const [openDirection, setOpenDirection] = useState(true);
   const [detectorDisplay, setDetectorDisplay] = useState<DetectorDisplaySettings>(
     DEFAULT_DETECTOR_SETTINGS
   );
@@ -900,125 +901,149 @@ export const LaueView: React.FC<Props> = ({
                   </div>
                 )}
               </div>
+
+              <div className="field">
+                <label>
+                  <span>Show Top (hkl) Labels</span>
+                  <input
+                    type="checkbox"
+                    checked={showLabels}
+                    onChange={(e) => setShowLabels(e.target.checked)}
+                  />
+                </label>
+              </div>
             </>
           )}
         </div>
 
-        {/* Zone Axis Directions (Direct a,b,c & Reciprocal a*,b*,c*) */}
-        <div>
-          <div className="section-title">
-            Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
-          </div>
-          <div className="grid-3" style={{ marginBottom: 6 }}>
-            {(
-              [
-                ["a [100]", [1, 0, 0], false],
-                ["b [010]", [0, 1, 0], false],
-                ["c [001]", [0, 0, 1], false],
-                ["a*", [1, 0, 0], true],
-                ["b*", [0, 1, 0], true],
-                ["c*", [0, 0, 1], true],
-              ] as [string, [number, number, number], boolean][]
-            ).map(([lbl, vec, recip]) => (
-              <button
-                key={lbl}
-                className="btn"
-                style={{ padding: "5px 6px", fontSize: 11.5 }}
-                onClick={() => setZonePreset(vec, recip)}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-          <div className="grid-2" style={{ marginBottom: 6 }}>
-            <button
-              className="btn"
-              style={{ padding: "5px 6px", fontSize: 11.5 }}
-              onClick={() => setZonePreset([1, 1, 0], false)}
-            >
-              [110]
-            </button>
-            <button
-              className="btn"
-              style={{ padding: "5px 6px", fontSize: 11.5 }}
-              onClick={() => setZonePreset([1, 1, 1], false)}
-            >
-              [111]
-            </button>
-          </div>
-          <div className="grid-3">
-            {[0, 1, 2].map((idx) => (
-              <input
-                key={idx}
-                type="number"
-                step={1}
-                value={params.zone_axis[idx]}
-                onChange={(e) => {
-                  const next: [number, number, number] = [...params.zone_axis] as [
-                    number,
-                    number,
-                    number,
-                  ];
-                  next[idx] = parseFloat(e.target.value) || 0;
-                  onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
-                }}
-              />
-            ))}
-          </div>
-        </div>
+        {/* Direction Section (Zone Axis + Tilt/Spin Orientation) */}
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <button
+            onClick={() => setOpenDirection((v) => !v)}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              background: "transparent",
+              border: "none",
+              color: "var(--text)",
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              padding: 0,
+            }}
+          >
+            {openDirection ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Direction
+          </button>
 
-        {/* Orientation Sliders */}
-        <div className="field">
-          <label>
-            Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
-          </label>
-          <input
-            type="range"
-            min={-180}
-            max={180}
-            step={0.5}
-            value={params.tilt_x_deg}
-            onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
-          />
-        </div>
+          {openDirection && (
+            <>
+              <div>
+                <div className="section-title" style={{ marginBottom: 6 }}>
+                  Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
+                </div>
+                <div className="grid-3" style={{ marginBottom: 6 }}>
+                  {(
+                    [
+                      ["a [100]", [1, 0, 0], false],
+                      ["b [010]", [0, 1, 0], false],
+                      ["c [001]", [0, 0, 1], false],
+                      ["a*", [1, 0, 0], true],
+                      ["b*", [0, 1, 0], true],
+                      ["c*", [0, 0, 1], true],
+                    ] as [string, [number, number, number], boolean][]
+                  ).map(([lbl, vec, recip]) => (
+                    <button
+                      key={lbl}
+                      className="btn"
+                      style={{ padding: "5px 6px", fontSize: 11.5 }}
+                      onClick={() => setZonePreset(vec, recip)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid-2" style={{ marginBottom: 6 }}>
+                  <button
+                    className="btn"
+                    style={{ padding: "5px 6px", fontSize: 11.5 }}
+                    onClick={() => setZonePreset([1, 1, 0], false)}
+                  >
+                    [110]
+                  </button>
+                  <button
+                    className="btn"
+                    style={{ padding: "5px 6px", fontSize: 11.5 }}
+                    onClick={() => setZonePreset([1, 1, 1], false)}
+                  >
+                    [111]
+                  </button>
+                </div>
+                <div className="grid-3">
+                  {[0, 1, 2].map((idx) => (
+                    <input
+                      key={idx}
+                      type="number"
+                      step={1}
+                      value={params.zone_axis[idx]}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...params.zone_axis] as [
+                          number,
+                          number,
+                          number,
+                        ];
+                        next[idx] = parseFloat(e.target.value) || 0;
+                        onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
 
-        <div className="field">
-          <label>
-            Tilt Y <span className="val">{params.tilt_y_deg.toFixed(1)}°</span>
-          </label>
-          <input
-            type="range"
-            min={-180}
-            max={180}
-            step={0.5}
-            value={params.tilt_y_deg}
-            onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
-          />
-        </div>
+              <div className="field">
+                <label>
+                  Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={0.5}
+                  value={params.tilt_x_deg}
+                  onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
+                />
+              </div>
 
-        <div className="field">
-          <label>
-            Spin Z <span className="val">{params.spin_z_deg.toFixed(1)}°</span>
-          </label>
-          <input
-            type="range"
-            min={-180}
-            max={180}
-            step={1}
-            value={params.spin_z_deg}
-            onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
-          />
-        </div>
+              <div className="field">
+                <label>
+                  Tilt Y <span className="val">{params.tilt_y_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={0.5}
+                  value={params.tilt_y_deg}
+                  onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
+                />
+              </div>
 
-        <div className="field">
-          <label>
-            <span>Show Top (hkl) Labels</span>
-            <input
-              type="checkbox"
-              checked={showLabels}
-              onChange={(e) => setShowLabels(e.target.checked)}
-            />
-          </label>
+              <div className="field">
+                <label>
+                  Spin Z <span className="val">{params.spin_z_deg.toFixed(1)}°</span>
+                </label>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={params.spin_z_deg}
+                  onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
+                />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

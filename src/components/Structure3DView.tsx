@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Line, TrackballControls } from "@react-three/drei";
 import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
@@ -10,6 +10,14 @@ interface Props {
   options: Scene3DOptions;
   onChangeOptions: (next: Scene3DOptions) => void;
   onReset: () => void;
+}
+
+interface AxisScreenVec {
+  label: "a" | "b" | "c";
+  color: string;
+  x: number;
+  y: number;
+  z: number;
 }
 
 function DualColorBonds({ scene }: { scene: Scene3D }) {
@@ -90,12 +98,47 @@ interface CameraCommand {
 function CameraController({
   command,
   scene,
+  onAxesUpdate,
 }: {
   command: CameraCommand | null;
   scene: Scene3D;
+  onAxesUpdate: (axes: AxisScreenVec[]) => void;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<any>(null);
+  const lastQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion(9, 9, 9, 9));
+
+  const unitAxes = useMemo(() => {
+    const [va, vb, vc] = scene.lattice_vectors;
+    return [
+      { label: "a" as const, color: "#f87171", vec: new THREE.Vector3(...va).normalize() },
+      { label: "b" as const, color: "#4ade80", vec: new THREE.Vector3(...vb).normalize() },
+      { label: "c" as const, color: "#60a5fa", vec: new THREE.Vector3(...vc).normalize() },
+    ];
+  }, [scene.lattice_vectors]);
+
+  React.useEffect(() => {
+    // Force axis gizmo refresh when crystal changes
+    lastQuatRef.current.set(9, 9, 9, 9);
+  }, [unitAxes]);
+
+  useFrame(() => {
+    if (camera.quaternion.angleTo(lastQuatRef.current) < 0.002) return;
+    lastQuatRef.current.copy(camera.quaternion);
+    const invQ = camera.quaternion.clone().invert();
+    const projected: AxisScreenVec[] = unitAxes.map((ax) => {
+      const v = ax.vec.clone().applyQuaternion(invQ);
+      return {
+        label: ax.label,
+        color: ax.color,
+        x: v.x,
+        y: -v.y, // SVG Y points down
+        z: v.z,
+      };
+    });
+    projected.sort((p, q) => p.z - q.z);
+    onAxesUpdate(projected);
+  });
 
   React.useEffect(() => {
     if (!command) return;
@@ -116,7 +159,6 @@ function CameraController({
         Math.max(scene.cell.a, scene.cell.b, scene.cell.c) * Math.max(...scene.supercell);
       dir.normalize().multiplyScalar(Math.max(10, maxCell * 2.2));
       camera.position.copy(dir);
-      // Choose an orthogonal up vector if looking straight along +/-Y
       if (Math.abs(dir.clone().normalize().y) > 0.98) {
         camera.up.set(0, 0, -1);
       } else {
@@ -130,7 +172,6 @@ function CameraController({
     }
   }, [command, scene, camera]);
 
-  // TrackballControls provides unrestricted 360-degree quaternion tumbling with no polar lock
   return (
     <TrackballControls
       ref={controlsRef}
@@ -143,6 +184,66 @@ function CameraController({
   );
 }
 
+const AxisReferenceOverlay: React.FC<{ axes: AxisScreenVec[] }> = ({ axes }) => {
+  const size = 104;
+  const cx = size / 2;
+  const cy = size / 2;
+  const len = 34;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        right: 14,
+        bottom: 14,
+        width: size,
+        height: size,
+        background: "rgba(11, 16, 23, 0.78)",
+        border: "1px solid var(--border)",
+        borderRadius: 8,
+        pointerEvents: "none",
+        backdropFilter: "blur(6px)",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle cx={cx} cy={cy} r={2.5} fill="#94a3b8" />
+        {axes.map((ax) => {
+          const ex = cx + ax.x * len;
+          const ey = cy + ax.y * len;
+          const lx = cx + ax.x * (len + 11);
+          const ly = cy + ax.y * (len + 11) + 3.5;
+          const opacity = ax.z < -0.15 ? 0.55 : 1.0;
+          return (
+            <g key={ax.label} opacity={opacity}>
+              <line
+                x1={cx}
+                y1={cy}
+                x2={ex}
+                y2={ey}
+                stroke={ax.color}
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+              <circle cx={ex} cy={ey} r={2.4} fill={ax.color} />
+              <text
+                x={lx}
+                y={ly}
+                fill={ax.color}
+                fontSize="11.5"
+                fontWeight="700"
+                fontFamily="monospace"
+                textAnchor="middle"
+              >
+                {ax.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
 export const Structure3DView: React.FC<Props> = ({
   scene,
   options,
@@ -153,6 +254,11 @@ export const Structure3DView: React.FC<Props> = ({
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [showCell, setShowCell] = useState(true);
   const [showBonds, setShowBonds] = useState(true);
+  const [axesScreen, setAxesScreen] = useState<AxisScreenVec[]>([
+    { label: "a", color: "#f87171", x: 1, y: 0, z: 0 },
+    { label: "b", color: "#4ade80", x: 0, y: -1, z: 0 },
+    { label: "c", color: "#60a5fa", x: 0, y: 0, z: 1 },
+  ]);
 
   const handleResetAll = () => {
     setShowCell(true);
@@ -209,8 +315,15 @@ export const Structure3DView: React.FC<Props> = ({
               <Line key={idx} points={edge} color="#64748b" lineWidth={1.3} />
             ))}
 
-          <CameraController command={cameraCmd} scene={scene} />
+          <CameraController
+            command={cameraCmd}
+            scene={scene}
+            onAxesUpdate={setAxesScreen}
+          />
         </Canvas>
+
+        {/* Bottom-Right Live Crystallographic a, b, c Axis Reference */}
+        <AxisReferenceOverlay axes={axesScreen} />
 
         <div className="hud-overlay">
           {hoveredAtom ? (

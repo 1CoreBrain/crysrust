@@ -112,7 +112,17 @@ mod tests {
         .unwrap();
         // 1x1x2 wireframe has (2*3) + (2*3) + (2*2) = 16 grid lines
         assert_eq!(q_scene.cell_edges.len(), 16);
-        assert!(!q_scene.polyhedra.is_empty(), "Quartz SiO4 tetrahedra should be complete with boundary bonds");
+        assert!(
+            q_scene.atoms.iter().all(|a| {
+                a.fract[0] >= -1e-4
+                    && a.fract[0] <= 1.0 + 1e-4
+                    && a.fract[1] >= -1e-4
+                    && a.fract[1] <= 1.0 + 1e-4
+                    && a.fract[2] >= -1e-4
+                    && a.fract[2] <= 2.0 + 1e-4
+            }),
+            "All displayed atoms must remain strictly within the selected unit cell bounds"
+        );
 
         let batio3 = load_sample("batio3").unwrap();
         let scene = build_scene_3d(

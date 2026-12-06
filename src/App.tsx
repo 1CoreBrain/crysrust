@@ -69,6 +69,9 @@ const DEFAULT_LAUE_PARAMS: LaueParams = {
 
 export default function App() {
   const [samples, setSamples] = useState<SampleInfo[]>([]);
+  const [importedStructures, setImportedStructures] = useState<
+    Record<string, CrystalStructure>
+  >({});
   const [activeSampleId, setActiveSampleId] = useState<string>("silicon");
   const [structure, setStructure] = useState<CrystalStructure | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("3d");
@@ -134,6 +137,11 @@ export default function App() {
   const handleSelectSample = async (id: string) => {
     try {
       setActiveSampleId(id);
+      if (importedStructures[id]) {
+        setStructure(importedStructures[id]);
+        setError(null);
+        return;
+      }
       const st = await loadSample(id);
       setStructure(st);
       setError(null);
@@ -148,7 +156,16 @@ export default function App() {
     try {
       const text = await file.text();
       const st = await parseStructure(text, file.name);
-      setActiveSampleId("");
+      const importId = `imported-${Date.now()}-${file.name}`;
+      const newEntry: SampleInfo = {
+        id: importId,
+        name: st.title || file.name,
+        format: st.source_format || "cif",
+        description: `Imported: ${file.name} (${st.space_group || "P 1"})`,
+      };
+      setImportedStructures((prev) => ({ ...prev, [importId]: st }));
+      setSamples((prev) => [newEntry, ...prev]);
+      setActiveSampleId(importId);
       setStructure(st);
       setError(null);
     } catch (err) {

@@ -377,62 +377,9 @@ pub fn build_scene_3d(
         }
     }
 
-    // 2. Complete covalent/coordination bonds across periodic boundaries for atoms inside the supercell
-    //    so no boundary atom is left with missing bonds or dangling unbonded ligands.
     let base_count = atoms.len();
-    let mut extra_boundary_atoms: Vec<(ExpandedAtom, Vec3)> = Vec::new();
-    for i in 0..base_count {
-        let a_i = &atoms[i];
-        let base_ia = a_i.fract[0].floor() as i32;
-        let base_ib = a_i.fract[1].floor() as i32;
-        let base_ic = a_i.fract[2].floor() as i32;
 
-        for da in -1..=1 {
-            for db in -1..=1 {
-                for dc in -1..=1 {
-                    let tia = base_ia + da;
-                    let tib = base_ib + db;
-                    let tic = base_ic + dc;
-                    // Only search periodic images outside the already-generated [0, na) x [0, nb) x [0, nc) interior
-                    let inside_interior = tia >= 0
-                        && tia < na as i32
-                        && tib >= 0
-                        && tib < nb as i32
-                        && tic >= 0
-                        && tic < nc as i32;
-                    if inside_interior {
-                        continue;
-                    }
-                    for ua in &unit_atoms {
-                        if let Some((min_d, max_d)) = bond_limits(
-                            &a_i.element,
-                            a_i.covalent_radius,
-                            &ua.element,
-                            ua.covalent_radius,
-                            &structure.bond_specs,
-                            options.bond_factor,
-                        ) {
-                            let f_cand = [
-                                ua.fract[0] + tia as f64,
-                                ua.fract[1] + tib as f64,
-                                ua.fract[2] + tic as f64,
-                            ];
-                            let c_cand = sub(mat3_mul_vec(&m, f_cand), center_c);
-                            let d = norm(sub(a_i.cart, c_cand));
-                            if d >= min_d && d <= max_d {
-                                extra_boundary_atoms.push((ua.clone(), f_cand));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for (ua, f) in extra_boundary_atoms {
-        push_unique_atom(&mut atoms, &ua, f);
-    }
-
-    // 3. Build bonds between all displayed atoms
+    // 2. Build bonds between atoms within the selected [0, na] x [0, nb] x [0, nc] supercell
     let mut bonds: Vec<Bond3D> = Vec::new();
     let mut neighbors: Vec<Vec<usize>> = vec![Vec::new(); atoms.len()];
 
