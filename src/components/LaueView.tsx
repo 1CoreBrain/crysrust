@@ -24,7 +24,7 @@ const DEFAULT_DETECTOR_SETTINGS: DetectorDisplaySettings = {
   spotSize: 1.0,
   saturation: 100,
   gamma: 2.0,
-  show000: true,
+  show000: false,
   intensity000: 400,
 };
 
@@ -300,21 +300,6 @@ export const LaueView: React.FC<Props> = ({
     const scaleY = (size * 0.9) / result.detector_height_mm;
     const scale = Math.min(scaleX, scaleY);
 
-    ctx.strokeStyle = theme.laueRing;
-    ctx.lineWidth = 1;
-    for (const frac of [0.2, 0.4, 0.6, 0.8, 1.0]) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, size * 0.45 * frac, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(cx, 12);
-    ctx.lineTo(cx, size - 12);
-    ctx.moveTo(12, cy);
-    ctx.lineTo(size - 12, cy);
-    ctx.stroke();
-
     if (detectorDisplay.show000) {
       const r000 = Math.max(
         3.5,
@@ -327,13 +312,6 @@ export const LaueView: React.FC<Props> = ({
       ctx.arc(cx, cy, r000, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
-    } else {
-      ctx.fillStyle = theme.plotBg;
-      ctx.strokeStyle = theme.axisLine;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
     }
 
     const sat = Math.max(1, detectorDisplay.saturation);
