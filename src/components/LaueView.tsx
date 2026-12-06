@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Compass, RotateCcw, X } from "lucide-react";
+import { ChevronRight, Compass, RotateCcw, X } from "lucide-react";
 import * as THREE from "three";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
 
@@ -242,10 +242,12 @@ export const LaueView: React.FC<Props> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [showStereogram, setShowStereogram] = useState(true);
 
-  // Direction open by default; Instrument (Laue) and Detector collapsed by default
-  const [openDirection, setOpenDirection] = useState(true);
-  const [openInstrument, setOpenInstrument] = useState(false);
-  const [openDetector, setOpenDetector] = useState(false);
+  // At-most-one accordion: at most one section open at any time (all can be closed)
+  const [openSection, setOpenSection] = useState<
+    "direction" | "instrument" | "detector" | null
+  >("direction");
+  const toggleSection = (sec: "direction" | "instrument" | "detector") =>
+    setOpenSection((prev) => (prev === sec ? null : sec));
   const [detectorDisplay, setDetectorDisplay] = useState<DetectorDisplaySettings>(
     DEFAULT_DETECTOR_SETTINGS
   );
@@ -704,28 +706,19 @@ export const LaueView: React.FC<Props> = ({
         </div>
 
         {/* 1. Direction Section (Top, Open by Default) */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="accordion-card">
           <button
-            onClick={() => setOpenDirection((v) => !v)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "transparent",
-              border: "none",
-              color: "var(--text)",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
-              padding: 0,
-            }}
+            className="accordion-header"
+            onClick={() => toggleSection("direction")}
           >
-            {openDirection ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <span className={`accordion-chevron ${openSection === "direction" ? "open" : ""}`}>
+              <ChevronRight size={14} />
+            </span>
             Direction
           </button>
 
-          {openDirection && (
-            <>
+          <div className={`accordion-body ${openSection === "direction" ? "open" : ""}`}>
+            <div className="accordion-inner">
               <div>
                 <div className="section-title" style={{ marginBottom: 6 }}>
                   Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
@@ -829,33 +822,24 @@ export const LaueView: React.FC<Props> = ({
                   onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
                 />
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </div>
 
-        {/* 2. Instrument (Laue) Section (Collapsed by Default) */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {/* 2. Instrument (Laue) Section */}
+        <div className="accordion-card">
           <button
-            onClick={() => setOpenInstrument((v) => !v)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "transparent",
-              border: "none",
-              color: "var(--text)",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
-              padding: 0,
-            }}
+            className="accordion-header"
+            onClick={() => toggleSection("instrument")}
           >
-            {openInstrument ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <span className={`accordion-chevron ${openSection === "instrument" ? "open" : ""}`}>
+              <ChevronRight size={14} />
+            </span>
             Instrument (Laue)
           </button>
 
-          {openInstrument && (
-            <>
+          <div className={`accordion-body ${openSection === "instrument" ? "open" : ""}`}>
+            <div className="accordion-inner">
               <div className="grid-2">
                 <div className="field">
                   <label>λ Min (Å)</label>
@@ -954,33 +938,24 @@ export const LaueView: React.FC<Props> = ({
                   }
                 />
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </div>
 
-        {/* 3. Detector Section (Collapsed by Default) */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {/* 3. Detector Section */}
+        <div className="accordion-card">
           <button
-            onClick={() => setOpenDetector((v) => !v)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              background: "transparent",
-              border: "none",
-              color: "var(--text)",
-              fontWeight: 600,
-              fontSize: 12,
-              cursor: "pointer",
-              padding: 0,
-            }}
+            className="accordion-header"
+            onClick={() => toggleSection("detector")}
           >
-            {openDetector ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            <span className={`accordion-chevron ${openSection === "detector" ? "open" : ""}`}>
+              <ChevronRight size={14} />
+            </span>
             Detector
           </button>
 
-          {openDetector && (
-            <>
+          <div className={`accordion-body ${openSection === "detector" ? "open" : ""}`}>
+            <div className="accordion-inner">
               <div className="field">
                 <label>
                   Spot Size
@@ -1085,8 +1060,8 @@ export const LaueView: React.FC<Props> = ({
                   />
                 </label>
               </div>
-            </>
-          )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
