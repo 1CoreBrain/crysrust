@@ -15,6 +15,12 @@ function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
   return `hsl(${hue.toFixed(0)}, 92%, 64%)`;
 }
 
+function wrapAngle180(deg: number): number {
+  let a = ((deg + 180) % 360 + 360) % 360 - 180;
+  if (Math.abs(a + 180) < 1e-6) a = 180;
+  return Math.round(a * 2) / 2;
+}
+
 export const LaueView: React.FC<Props> = ({
   result,
   params,
@@ -24,6 +30,24 @@ export const LaueView: React.FC<Props> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
   const [showLabels, setShowLabels] = useState(true);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Drag state stored in refs for 60fps smooth updates without stale closures
+  const dragRef = useRef<{
+    active: boolean;
+    mode: "tilt" | "spin";
+    startX: number;
+    startY: number;
+    startTiltX: number;
+    startTiltY: number;
+    startSpinZ: number;
+    centerX: number;
+    centerY: number;
+    startAngleRad: number;
+  } | null>(null);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const rafRef = useRef<number | null>(null);
 
   const handleResetAll = () => {
     setShowLabels(true);
@@ -97,7 +121,91 @@ export const LaueView: React.FC<Props> = ({
     }
   }, [result, params.lambda_min, params.lambda_max, hoveredSpot, showLabels]);
 
+  // Global mousemove/mouseup listeners while dragging so cursor can leave canvas smoothly
+  useEffect(() => {
+    const onWindowMouseMove = (e: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d || !d.active) return;
+
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        const cur = paramsRef.current;
+        if (d.mode === "spin") {
+          const ang = Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX);
+          const deltaDeg = ((ang - d.startAngleRad) * 180) / Math.PI;
+          onChangeParams({
+            ...cur,
+            spin_z_deg: wrapAngle180(d.startSpinZ - deltaDeg),
+          });
+        } else {
+          // Left-drag: horizontal drags tilt around Y, vertical drags tilt around X
+          const sensitivity = 0.25; // deg per pixel
+          const dx = e.clientX - d.startX;
+          const dy = e.clientY - d.startY;
+          onChangeParams({
+            ...cur,
+            tilt_y_deg: wrapAngle180(d.startTiltY + dx * sensitivity),
+            tilt_x_deg: wrapAngle180(d.startTiltX + dy * sensitivity),
+          });
+        }
+      });
+    };
+
+    const onWindowMouseUp = () => {
+      if (dragRef.current?.active) {
+        dragRef.current = null;
+        setIsDragging(false);
+      }
+    };
+
+    window.addEventListener("mousemove", onWindowMouseMove);
+    window.addEventListener("mouseup", onWindowMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onWindowMouseMove);
+      window.removeEventListener("mouseup", onWindowMouseUp);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [onChangeParams]);
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (e.button !== 0 && e.button !== 2) return;
+    e.preventDefault();
+
+    const rect = canvas.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const isSpin = e.shiftKey || e.button === 2;
+
+    dragRef.current = {
+      active: true,
+      mode: isSpin ? "spin" : "tilt",
+      startX: e.clientX,
+      startY: e.clientY,
+      startTiltX: params.tilt_x_deg,
+      startTiltY: params.tilt_y_deg,
+      startSpinZ: params.spin_z_deg,
+      centerX,
+      centerY,
+      startAngleRad: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+    };
+    setHoveredSpot(null);
+    setIsDragging(true);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 2 : -2;
+    onChangeParams({
+      ...params,
+      spin_z_deg: wrapAngle180(params.spin_z_deg + delta),
+    });
+  };
+
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (dragRef.current?.active) return;
     const canvas = canvasRef.current;
     if (!canvas || !result) return;
     const rect = canvas.getBoundingClientRect();
@@ -148,9 +256,19 @@ export const LaueView: React.FC<Props> = ({
         >
           <canvas
             ref={canvasRef}
+            onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
-            onMouseLeave={() => setHoveredSpot(null)}
-            style={{ width: "100%", height: "100%", display: "block", cursor: "crosshair" }}
+            onMouseLeave={() => {
+              if (!dragRef.current?.active) setHoveredSpot(null);
+            }}
+            onWheel={handleWheel}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{
+              width: "100%",
+              height: "100%",
+              display: "block",
+              cursor: isDragging ? "grabbing" : "grab",
+            }}
           />
         </div>
 
@@ -168,7 +286,8 @@ export const LaueView: React.FC<Props> = ({
             <div>
               {params.mode === "back_reflection" ? "Back-Reflection" : "Transmission"} Laue
               &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Zone [
-              {params.zone_axis.join(" ")}] &nbsp;|&nbsp; Hover any spot to inspect
+              {params.zone_axis.join(" ")}] &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag or Wheel:
+              spin
             </div>
           )}
         </div>
@@ -265,8 +384,8 @@ export const LaueView: React.FC<Props> = ({
           </label>
           <input
             type="range"
-            min={-45}
-            max={45}
+            min={-180}
+            max={180}
             step={0.5}
             value={params.tilt_x_deg}
             onChange={(e) =>
@@ -281,8 +400,8 @@ export const LaueView: React.FC<Props> = ({
           </label>
           <input
             type="range"
-            min={-45}
-            max={45}
+            min={-180}
+            max={180}
             step={0.5}
             value={params.tilt_y_deg}
             onChange={(e) =>
