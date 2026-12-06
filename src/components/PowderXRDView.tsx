@@ -1,24 +1,42 @@
 import React, { useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
 
 interface Props {
   result: PowderXRDResult | null;
   params: PowderXRDParams;
   onChangeParams: (next: PowderXRDParams) => void;
+  onReset: () => void;
 }
 
 type AxisMode = "two_theta" | "d_spacing" | "q";
 
-const RADIATIONS: { label: string; ka1: number; ka2: number }[] = [
-  { label: "Cu Kα (1.5406 Å)", ka1: 1.540598, ka2: 1.544426 },
-  { label: "Mo Kα (0.7093 Å)", ka1: 0.7093, ka2: 0.71359 },
-  { label: "Co Kα (1.7890 Å)", ka1: 1.78897, ka2: 1.79285 },
-  { label: "Cr Kα (2.2897 Å)", ka1: 2.2897, ka2: 2.29361 },
+const RADIATIONS: { id: string; label: string; ka1: number; ka2: number }[] = [
+  { id: "cu", label: "Cu Kα (1.5406 Å)", ka1: 1.540598, ka2: 1.544426 },
+  { id: "mo", label: "Mo Kα (0.7093 Å)", ka1: 0.7093, ka2: 0.71359 },
+  { id: "co", label: "Co Kα (1.7890 Å)", ka1: 1.78897, ka2: 1.79285 },
+  { id: "cr", label: "Cr Kα (2.2897 Å)", ka1: 2.2897, ka2: 2.29361 },
 ];
 
-export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams }) => {
+export const PowderXRDView: React.FC<Props> = ({
+  result,
+  params,
+  onChangeParams,
+  onReset,
+}) => {
   const [axis, setAxis] = useState<AxisMode>("two_theta");
   const [hoveredPeak, setHoveredPeak] = useState<PowderPeak | null>(null);
+  const [sourceMode, setSourceMode] = useState<string>("cu");
+  const [customLambdaText, setCustomLambdaText] = useState<string>(
+    params.wavelength.toString()
+  );
+
+  const handleResetAll = () => {
+    setAxis("two_theta");
+    setSourceMode("cu");
+    setCustomLambdaText("1.540598");
+    onReset();
+  };
 
   const chart = useMemo(() => {
     if (!result || result.two_theta.length === 0) return null;
@@ -64,7 +82,22 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
       ticks.push(xMin + ((xMax - xMin) * i) / nTicks);
     }
 
-    return { W, H, padL, padR, padT, padB, plotW, plotH, xMin, xMax, toX, toY, path: pts.join(" "), ticks };
+    return {
+      W,
+      H,
+      padL,
+      padR,
+      padT,
+      padB,
+      plotW,
+      plotH,
+      xMin,
+      xMax,
+      toX,
+      toY,
+      path: pts.join(" "),
+      ticks,
+    };
   }, [result, axis]);
 
   const ka1Peaks = useMemo(
@@ -79,15 +112,59 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
         ? "d-spacing (Å)"
         : "Q (Å⁻¹)";
 
+  const handleSourceChange = (id: string) => {
+    setSourceMode(id);
+    if (id === "custom") {
+      setCustomLambdaText(params.wavelength.toString());
+      return;
+    }
+    const found = RADIATIONS.find((r) => r.id === id);
+    if (found) {
+      setCustomLambdaText(found.ka1.toString());
+      onChangeParams({
+        ...params,
+        wavelength: found.ka1,
+        wavelength_ka2: params.wavelength_ka2 !== null ? found.ka2 : null,
+      });
+    }
+  };
+
+  const handleCustomLambdaChange = (raw: string) => {
+    setCustomLambdaText(raw);
+    const val = parseFloat(raw);
+    if (Number.isFinite(val) && val > 0.01 && val <= 20.0) {
+      onChangeParams({
+        ...params,
+        wavelength: val,
+        wavelength_ka2: params.wavelength_ka2 !== null ? val * 1.0025 : null,
+      });
+    }
+  };
+
   return (
     <div className="workspace">
       <div className="viewport">
-        <div style={{ flex: 1, padding: 14, display: "flex", flexDirection: "column", minHeight: 0 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <div
+          style={{
+            flex: 1,
+            padding: 14,
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 8,
+            }}
+          >
             <div style={{ fontWeight: 600 }}>
               Simulated Powder XRD Pattern &nbsp;
               <span style={{ color: "var(--muted)", fontWeight: 400 }}>
-                ({ka1Peaks.length} Kα₁ reflections)
+                (λ = {params.wavelength.toFixed(4)} Å • {ka1Peaks.length} reflections)
               </span>
             </div>
             <div className="btn-row" style={{ flex: "0 0 auto" }}>
@@ -111,12 +188,19 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
           </div>
 
           {chart ? (
-            <div style={{ flex: 1, position: "relative", background: "#090d14", border: "1px solid var(--border)", borderRadius: 8 }}>
+            <div
+              style={{
+                flex: 1,
+                position: "relative",
+                background: "#090d14",
+                border: "1px solid var(--border)",
+                borderRadius: 8,
+              }}
+            >
               <svg
                 viewBox={`0 0 ${chart.W} ${chart.H}`}
                 style={{ width: "100%", height: "100%", display: "block" }}
               >
-                {/* Grid lines */}
                 {[0, 25, 50, 75, 100].map((yVal) => (
                   <g key={yVal}>
                     <line
@@ -163,7 +247,6 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
                   </g>
                 ))}
 
-                {/* Axes */}
                 <line
                   x1={chart.padL}
                   y1={chart.H - chart.padB}
@@ -179,7 +262,6 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
                   stroke="#475569"
                 />
 
-                {/* Diffraction curve */}
                 <polyline
                   fill="none"
                   stroke="#38bdf8"
@@ -187,7 +269,6 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
                   points={chart.path}
                 />
 
-                {/* Top peak labels & interactive markers */}
                 {ka1Peaks
                   .filter((p) => p.intensity >= 4.0)
                   .slice(0, 24)
@@ -231,7 +312,6 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
                     );
                   })}
 
-                {/* Axis title */}
                 <text
                   x={chart.padL + chart.plotW / 2}
                   y={chart.H - 6}
@@ -264,7 +344,9 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
               )}
             </div>
           ) : (
-            <div style={{ padding: 24, color: "var(--muted)" }}>Simulating Powder XRD...</div>
+            <div style={{ padding: 24, color: "var(--muted)" }}>
+              Simulating Powder XRD...
+            </div>
           )}
         </div>
 
@@ -303,27 +385,48 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
 
       {/* Powder XRD Controls */}
       <div className="control-drawer">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="section-title" style={{ margin: 0 }}>
+            XRD Controls
+          </div>
+          <button
+            className="btn"
+            style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
+            onClick={handleResetAll}
+            title="Reset Powder XRD parameters"
+          >
+            <RotateCcw size={12} /> Reset
+          </button>
+        </div>
+
         <div className="field">
           <label>Radiation Source</label>
-          <select
-            value={params.wavelength}
-            onChange={(e) => {
-              const ka1 = parseFloat(e.target.value);
-              const found = RADIATIONS.find((r) => Math.abs(r.ka1 - ka1) < 1e-4);
-              onChangeParams({
-                ...params,
-                wavelength: ka1,
-                wavelength_ka2: params.wavelength_ka2 ? (found?.ka2 ?? ka1 * 1.0025) : null,
-              });
-            }}
-          >
+          <select value={sourceMode} onChange={(e) => handleSourceChange(e.target.value)}>
             {RADIATIONS.map((r) => (
-              <option key={r.label} value={r.ka1}>
+              <option key={r.id} value={r.id}>
                 {r.label}
               </option>
             ))}
+            <option value="custom">Custom Wavelength (Å)</option>
           </select>
         </div>
+
+        {sourceMode === "custom" && (
+          <div className="field">
+            <label>
+              Custom Wavelength λ (Å)
+              <span className="val">{params.wavelength.toFixed(4)} Å</span>
+            </label>
+            <input
+              type="number"
+              step="0.0001"
+              min="0.05"
+              max="20"
+              value={customLambdaText}
+              onChange={(e) => handleCustomLambdaChange(e.target.value)}
+            />
+          </div>
+        )}
 
         <div className="field">
           <label>
@@ -332,10 +435,12 @@ export const PowderXRDView: React.FC<Props> = ({ result, params, onChangeParams 
               type="checkbox"
               checked={params.wavelength_ka2 !== null}
               onChange={(e) => {
-                const found = RADIATIONS.find((r) => Math.abs(r.ka1 - params.wavelength) < 1e-4);
+                const found = RADIATIONS.find((r) => r.id === sourceMode);
                 onChangeParams({
                   ...params,
-                  wavelength_ka2: e.target.checked ? (found?.ka2 ?? params.wavelength * 1.0025) : null,
+                  wavelength_ka2: e.target.checked
+                    ? (found?.ka2 ?? params.wavelength * 1.0025)
+                    : null,
                 });
               }}
             />

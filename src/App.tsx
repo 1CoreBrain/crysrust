@@ -300,6 +300,7 @@ export default function App() {
             scene={scene3d}
             options={sceneOptions}
             onChangeOptions={setSceneOptions}
+            onReset={() => setSceneOptions(DEFAULT_SCENE_OPTIONS)}
           />
         )}
         {activeTab === "xrd" && (
@@ -307,6 +308,7 @@ export default function App() {
             result={xrdResult}
             params={xrdParams}
             onChangeParams={setXrdParams}
+            onReset={() => setXrdParams(DEFAULT_XRD_PARAMS)}
           />
         )}
         {activeTab === "laue" && (
@@ -314,6 +316,7 @@ export default function App() {
             result={laueResult}
             params={laueParams}
             onChangeParams={setLaueParams}
+            onReset={() => setLaueParams(DEFAULT_LAUE_PARAMS)}
           />
         )}
       </main>

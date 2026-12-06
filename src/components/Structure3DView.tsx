@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Canvas, useThree } from "@react-three/fiber";
-import { Line, OrbitControls } from "@react-three/drei";
+import { Line, TrackballControls } from "@react-three/drei";
+import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
 
@@ -8,6 +9,7 @@ interface Props {
   scene: Scene3D | null;
   options: Scene3DOptions;
   onChangeOptions: (next: Scene3DOptions) => void;
+  onReset: () => void;
 }
 
 function DualColorBonds({ scene }: { scene: Scene3D }) {
@@ -80,47 +82,91 @@ function PolyhedronMesh({ poly }: { poly: Polyhedron3D }) {
   );
 }
 
+interface CameraCommand {
+  preset: [number, number, number] | "default";
+  nonce: number;
+}
+
 function CameraController({
-  preset,
+  command,
   scene,
 }: {
-  preset: [number, number, number] | null;
+  command: CameraCommand | null;
   scene: Scene3D;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<any>(null);
 
   React.useEffect(() => {
-    if (!preset) return;
-    const [u, v, w] = preset;
-    const [va, vb, vc] = scene.lattice_vectors;
-    const dir = new THREE.Vector3(
-      u * va[0] + v * vb[0] + w * vc[0],
-      u * va[1] + v * vb[1] + w * vc[1],
-      u * va[2] + v * vb[2] + w * vc[2]
-    );
-    if (dir.length() < 1e-5) dir.set(0, 0, 1);
-    const maxCell = Math.max(scene.cell.a, scene.cell.b, scene.cell.c) * Math.max(...scene.supercell);
-    dir.normalize().multiplyScalar(Math.max(10, maxCell * 2.2));
-    camera.position.copy(dir);
-    camera.lookAt(0, 0, 0);
+    if (!command) return;
+    if (command.preset === "default") {
+      camera.position.set(12, 10, 14);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 0, 0);
+    } else {
+      const [u, v, w] = command.preset;
+      const [va, vb, vc] = scene.lattice_vectors;
+      const dir = new THREE.Vector3(
+        u * va[0] + v * vb[0] + w * vc[0],
+        u * va[1] + v * vb[1] + w * vc[1],
+        u * va[2] + v * vb[2] + w * vc[2]
+      );
+      if (dir.length() < 1e-5) dir.set(0, 0, 1);
+      const maxCell =
+        Math.max(scene.cell.a, scene.cell.b, scene.cell.c) * Math.max(...scene.supercell);
+      dir.normalize().multiplyScalar(Math.max(10, maxCell * 2.2));
+      camera.position.copy(dir);
+      // Choose an orthogonal up vector if looking straight along +/-Y
+      if (Math.abs(dir.clone().normalize().y) > 0.98) {
+        camera.up.set(0, 0, -1);
+      } else {
+        camera.up.set(0, 1, 0);
+      }
+      camera.lookAt(0, 0, 0);
+    }
     if (controlsRef.current) {
       controlsRef.current.target.set(0, 0, 0);
       controlsRef.current.update();
     }
-  }, [preset, scene, camera]);
+  }, [command, scene, camera]);
 
-  return <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.08} />;
+  // TrackballControls provides unrestricted 360-degree quaternion tumbling with no polar lock
+  return (
+    <TrackballControls
+      ref={controlsRef}
+      makeDefault
+      rotateSpeed={2.8}
+      zoomSpeed={1.2}
+      panSpeed={0.8}
+      dynamicDampingFactor={0.14}
+    />
+  );
 }
 
-export const Structure3DView: React.FC<Props> = ({ scene, options, onChangeOptions }) => {
+export const Structure3DView: React.FC<Props> = ({
+  scene,
+  options,
+  onChangeOptions,
+  onReset,
+}) => {
   const [hoveredAtom, setHoveredAtom] = useState<ExpandedAtom | null>(null);
-  const [viewPreset, setViewPreset] = useState<[number, number, number] | null>(null);
+  const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [showCell, setShowCell] = useState(true);
   const [showBonds, setShowBonds] = useState(true);
 
+  const handleResetAll = () => {
+    setShowCell(true);
+    setShowBonds(true);
+    setCameraCmd({ preset: "default", nonce: Date.now() });
+    onReset();
+  };
+
   if (!scene) {
-    return <div className="viewport" style={{ padding: 24 }}>Loading 3D crystal structure...</div>;
+    return (
+      <div className="viewport" style={{ padding: 24 }}>
+        Loading 3D crystal structure...
+      </div>
+    );
   }
 
   return (
@@ -163,7 +209,7 @@ export const Structure3DView: React.FC<Props> = ({ scene, options, onChangeOptio
               <Line key={idx} points={edge} color="#64748b" lineWidth={1.3} />
             ))}
 
-          <CameraController preset={viewPreset} scene={scene} />
+          <CameraController command={cameraCmd} scene={scene} />
         </Canvas>
 
         <div className="hud-overlay">
@@ -183,6 +229,20 @@ export const Structure3DView: React.FC<Props> = ({ scene, options, onChangeOptio
       </div>
 
       <div className="control-drawer">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="section-title" style={{ margin: 0 }}>
+            3D Controls
+          </div>
+          <button
+            className="btn"
+            style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
+            onClick={handleResetAll}
+            title="Reset 3D view and display options"
+          >
+            <RotateCcw size={12} /> Reset
+          </button>
+        </div>
+
         <div>
           <div className="section-title">View Direction [uvw]</div>
           <div className="grid-2">
@@ -197,7 +257,12 @@ export const Structure3DView: React.FC<Props> = ({ scene, options, onChangeOptio
               <button
                 key={label}
                 className="btn"
-                onClick={() => setViewPreset([...vec] as [number, number, number])}
+                onClick={() =>
+                  setCameraCmd({
+                    preset: [...vec] as [number, number, number],
+                    nonce: Date.now(),
+                  })
+                }
               >
                 {label}
               </button>

@@ -1,23 +1,34 @@
 import React, { useEffect, useRef, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
 
 interface Props {
   result: LaueResult | null;
   params: LaueParams;
   onChangeParams: (next: LaueParams) => void;
+  onReset: () => void;
 }
 
 function wavelengthToColor(lambda: number, lMin: number, lMax: number): string {
   const t = Math.max(0, Math.min(1, (lambda - lMin) / Math.max(lMax - lMin, 1e-4)));
-  // Short wavelength -> cyan/blue, mid -> green/yellow, long -> orange/red
   const hue = (1 - t) * 215;
   return `hsl(${hue.toFixed(0)}, 92%, 64%)`;
 }
 
-export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) => {
+export const LaueView: React.FC<Props> = ({
+  result,
+  params,
+  onChangeParams,
+  onReset,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
   const [showLabels, setShowLabels] = useState(true);
+
+  const handleResetAll = () => {
+    setShowLabels(true);
+    onReset();
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -32,7 +43,6 @@ export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) =>
     if (!ctx) return;
     ctx.scale(dpr, dpr);
 
-    // Background detector plate
     ctx.fillStyle = "#06090f";
     ctx.fillRect(0, 0, size, size);
 
@@ -42,16 +52,14 @@ export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) =>
     const scaleY = (size * 0.9) / result.detector_height_mm;
     const scale = Math.min(scaleX, scaleY);
 
-    // Concentric guide rings
     ctx.strokeStyle = "rgba(100, 116, 139, 0.25)";
     ctx.lineWidth = 1;
     for (const frac of [0.2, 0.4, 0.6, 0.8, 1.0]) {
       ctx.beginPath();
-      ctx.arc(cx, cy, (size * 0.45) * frac, 0, Math.PI * 2);
+      ctx.arc(cx, cy, size * 0.45 * frac, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Crosshair
     ctx.beginPath();
     ctx.moveTo(cx, 12);
     ctx.lineTo(cx, size - 12);
@@ -59,7 +67,6 @@ export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) =>
     ctx.lineTo(size - 12, cy);
     ctx.stroke();
 
-    // Central beamstop / incident beam marker
     ctx.fillStyle = "#1e293b";
     ctx.strokeStyle = "#475569";
     ctx.beginPath();
@@ -67,7 +74,6 @@ export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) =>
     ctx.fill();
     ctx.stroke();
 
-    // Draw Laue diffraction spots
     for (const spot of result.spots) {
       const sx = cx + spot.x_mm * scale;
       const sy = cy - spot.y_mm * scale;
@@ -170,6 +176,20 @@ export const LaueView: React.FC<Props> = ({ result, params, onChangeParams }) =>
 
       {/* Laue Controls */}
       <div className="control-drawer">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className="section-title" style={{ margin: 0 }}>
+            Laue Controls
+          </div>
+          <button
+            className="btn"
+            style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
+            onClick={handleResetAll}
+            title="Reset Laue orientation and detector parameters"
+          >
+            <RotateCcw size={12} /> Reset
+          </button>
+        </div>
+
         <div className="field">
           <label>Detector Geometry</label>
           <div className="btn-row">
