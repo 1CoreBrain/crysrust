@@ -238,9 +238,23 @@ function CameraController({
     tmpV: new THREE.Vector3(),
   });
 
+  // Cache SVG child refs and last depth order so useFrame does zero querySelector / unnecessary reparenting
+  const axisDomCache = useRef<{
+    svg: SVGSVGElement | null;
+    lastOrder: string;
+    els: Record<
+      "a" | "b" | "c",
+      {
+        g: SVGGElement;
+        line: SVGLineElement;
+        dot: SVGCircleElement;
+        txt: SVGTextElement;
+      }
+    > | null;
+  }>({ svg: null, lastOrder: "", els: null });
+
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
-    // Crisp exponential smoothing factor (~22/s gives silky 60-144Hz response with zero sluggishness)
     const alpha = 1 - Math.exp(-22 * dt);
     const m = motionRef.current;
     const s = scratch.current;
@@ -305,50 +319,72 @@ function CameraController({
       camera.lookAt(target);
     }
 
-    // Update bottom-right a/b/c axis SVG directly in the DOM (zero React re-renders!)
+    // Lock-step update of bottom-right a/b/c axis SVG (cached refs, reorder DOM only when depth order changes)
     const svg = axisOverlayRef.current;
-    if (svg && camera.quaternion.angleTo(lastQuatRef.current) > 0.002) {
+    if (svg && (hasMotion || camera.quaternion.angleTo(lastQuatRef.current) > 1e-5)) {
       lastQuatRef.current.copy(camera.quaternion);
-      s.invQ.copy(camera.quaternion).invert();
-      const cx = 52;
-      const cy = 52;
-      const len = 34;
-
-      const projected = unitAxes.map((ax) => {
-        s.tmpV.copy(ax.vec).applyQuaternion(s.invQ);
-        return {
-          label: ax.label,
-          x: s.tmpV.x,
-          y: -s.tmpV.y,
-          z: s.tmpV.z,
+      if (axisDomCache.current.svg !== svg || !axisDomCache.current.els) {
+        const grab = (lbl: "a" | "b" | "c") => {
+          const g = svg.querySelector(`[data-axis="${lbl}"]`) as SVGGElement | null;
+          if (!g) return null;
+          const line = g.querySelector("line");
+          const dot = g.querySelector("circle");
+          const txt = g.querySelector("text");
+          if (!line || !dot || !txt) return null;
+          return { g, line, dot, txt };
         };
-      });
-      projected.sort((p, q) => p.z - q.z);
+        const aEl = grab("a");
+        const bEl = grab("b");
+        const cEl = grab("c");
+        if (aEl && bEl && cEl) {
+          axisDomCache.current = {
+            svg,
+            lastOrder: "",
+            els: { a: aEl, b: bEl, c: cEl },
+          };
+        }
+      }
 
-      for (const ax of projected) {
-        const g = svg.querySelector(`[data-axis="${ax.label}"]`) as SVGGElement | null;
-        if (!g) continue;
-        // Re-append in depth order so front axes draw on top
-        svg.appendChild(g);
-        g.setAttribute("opacity", ax.z < -0.15 ? "0.55" : "1");
-        const ex = (cx + ax.x * len).toFixed(1);
-        const ey = (cy + ax.y * len).toFixed(1);
-        const lx = (cx + ax.x * (len + 11)).toFixed(1);
-        const ly = (cy + ax.y * (len + 11) + 3.5).toFixed(1);
-        const line = g.querySelector("line");
-        const dot = g.querySelector("circle");
-        const txt = g.querySelector("text");
-        if (line) {
-          line.setAttribute("x2", ex);
-          line.setAttribute("y2", ey);
+      const els = axisDomCache.current.els;
+      if (els) {
+        s.invQ.copy(camera.quaternion).invert();
+        const cx = 52;
+        const cy = 52;
+        const len = 34;
+
+        const projected = unitAxes.map((ax) => {
+          s.tmpV.copy(ax.vec).applyQuaternion(s.invQ);
+          return {
+            label: ax.label,
+            x: s.tmpV.x,
+            y: -s.tmpV.y,
+            z: s.tmpV.z,
+          };
+        });
+        projected.sort((p, q) => p.z - q.z);
+
+        const orderKey = `${projected[0].label}${projected[1].label}${projected[2].label}`;
+        const needsReorder = orderKey !== axisDomCache.current.lastOrder;
+        if (needsReorder) {
+          axisDomCache.current.lastOrder = orderKey;
         }
-        if (dot) {
-          dot.setAttribute("cx", ex);
-          dot.setAttribute("cy", ey);
-        }
-        if (txt) {
-          txt.setAttribute("x", lx);
-          txt.setAttribute("y", ly);
+
+        for (const ax of projected) {
+          const item = els[ax.label];
+          if (needsReorder) {
+            svg.appendChild(item.g);
+          }
+          item.g.setAttribute("opacity", ax.z < -0.15 ? "0.55" : "1");
+          const ex = (cx + ax.x * len).toFixed(1);
+          const ey = (cy + ax.y * len).toFixed(1);
+          const lx = (cx + ax.x * (len + 11)).toFixed(1);
+          const ly = (cy + ax.y * (len + 11) + 3.5).toFixed(1);
+          item.line.setAttribute("x2", ex);
+          item.line.setAttribute("y2", ey);
+          item.dot.setAttribute("cx", ex);
+          item.dot.setAttribute("cy", ey);
+          item.txt.setAttribute("x", lx);
+          item.txt.setAttribute("y", ly);
         }
       }
     }
@@ -411,7 +447,6 @@ const AxisReferenceOverlay: React.FC<{ svgRef: React.RefObject<SVGSVGElement> }>
           border: "1px solid var(--border)",
           borderRadius: 8,
           pointerEvents: "none",
-          backdropFilter: "blur(6px)",
         }}
       >
         <svg ref={svgRef} width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
