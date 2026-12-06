@@ -96,24 +96,35 @@ interface CameraCommand {
 }
 
 /**
- * Direct screen-space quaternion 3D camera controller:
- * - Left-drag: pure pitch/yaw in camera's current screen frame (no polar lock, no unwanted Z-roll, no slippery drift)
- * - Shift + Left-drag: in-plane roll around viewing axis
- * - Right-drag / Middle-drag: pan
- * - Wheel: zoom
+ * Smooth, zero-stutter screen-space quaternion 3D camera controller:
+ * - Left-drag: pure screen-space pitch/yaw with smooth exponential damping (no polar lock, no unwanted Z-roll)
+ * - Shift + Left-drag: smooth in-plane roll around viewing axis
+ * - Right-drag / Middle-drag: smooth pan
+ * - Wheel: smooth zoom
+ * - Updates the bottom-right a/b/c axis SVG directly via DOM ref (ZERO React re-renders while dragging!)
  */
 function CameraController({
   command,
   scene,
-  onAxesUpdate,
+  axisOverlayRef,
 }: {
   command: CameraCommand | null;
   scene: Scene3D;
-  onAxesUpdate: (axes: AxisScreenVec[]) => void;
+  axisOverlayRef: React.RefObject<SVGSVGElement>;
 }) {
   const { camera, gl } = useThree();
   const targetRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0, 0));
   const lastQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion(9, 9, 9, 9));
+
+  // Pending smooth motion accumulators (drained smoothly in useFrame)
+  const motionRef = useRef({
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    panX: 0,
+    panY: 0,
+    zoomDelta: 0,
+  });
 
   const unitAxes = useMemo(() => {
     const [va, vb, vc] = scene.lattice_vectors;
@@ -162,38 +173,22 @@ function CameraController({
       lastX = e.clientX;
       lastY = e.clientY;
 
-      const target = targetRef.current;
-      const offset = camera.position.clone().sub(target);
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
-
+      const m = motionRef.current;
       if (mode === "rotate") {
-        const speed = 0.007; // radians per pixel
-        const qYaw = new THREE.Quaternion().setFromAxisAngle(up, -dx * speed);
-        const qPitch = new THREE.Quaternion().setFromAxisAngle(right, -dy * speed);
-        const q = qYaw.multiply(qPitch);
-        offset.applyQuaternion(q);
-        camera.up.applyQuaternion(q).normalize();
-        camera.position.copy(target).add(offset);
-        camera.lookAt(target);
+        const speed = 0.0075;
+        m.yaw += -dx * speed;
+        m.pitch += -dy * speed;
       } else if (mode === "spin") {
         const rect = dom.getBoundingClientRect();
         const ang = Math.atan2(
           e.clientY - (rect.top + rect.height / 2),
           e.clientX - (rect.left + rect.width / 2)
         );
-        const dAng = ang - lastAngle;
+        m.roll += -(ang - lastAngle);
         lastAngle = ang;
-        const qRoll = new THREE.Quaternion().setFromAxisAngle(fwd, -dAng);
-        camera.up.applyQuaternion(qRoll).normalize();
-        camera.lookAt(target);
       } else if (mode === "pan") {
-        const dist = offset.length();
-        const panScale = dist * 0.0015;
-        const shift = right.multiplyScalar(-dx * panScale).add(up.multiplyScalar(dy * panScale));
-        target.add(shift);
-        camera.position.add(shift);
+        m.panX += -dx;
+        m.panY += dy;
       }
     };
 
@@ -206,12 +201,7 @@ function CameraController({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const target = targetRef.current;
-      const offset = camera.position.clone().sub(target);
-      const factor = Math.exp(e.deltaY * 0.0012);
-      const newLen = THREE.MathUtils.clamp(offset.length() * factor, 2.5, 250);
-      offset.setLength(newLen);
-      camera.position.copy(target).add(offset);
+      motionRef.current.zoomDelta += e.deltaY * 0.0012;
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -230,29 +220,142 @@ function CameraController({
       dom.removeEventListener("wheel", onWheel);
       dom.removeEventListener("contextmenu", onContextMenu);
     };
-  }, [camera, gl]);
+  }, [gl]);
 
-  useFrame(() => {
-    if (camera.quaternion.angleTo(lastQuatRef.current) < 0.004) return;
-    lastQuatRef.current.copy(camera.quaternion);
-    const invQ = camera.quaternion.clone().invert();
-    const projected: AxisScreenVec[] = unitAxes.map((ax) => {
-      const v = ax.vec.clone().applyQuaternion(invQ);
-      return {
-        label: ax.label,
-        color: ax.color,
-        x: v.x,
-        y: -v.y,
-        z: v.z,
-      };
-    });
-    projected.sort((p, q) => p.z - q.z);
-    onAxesUpdate(projected);
+  // Reusable scratch vectors/quaternions to avoid GC allocations in useFrame
+  const scratch = useRef({
+    offset: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    fwd: new THREE.Vector3(),
+    shift: new THREE.Vector3(),
+    qYaw: new THREE.Quaternion(),
+    qPitch: new THREE.Quaternion(),
+    qRoll: new THREE.Quaternion(),
+    invQ: new THREE.Quaternion(),
+    tmpV: new THREE.Vector3(),
+  });
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    // Crisp exponential smoothing factor (~22/s gives silky 60-144Hz response with zero sluggishness)
+    const alpha = 1 - Math.exp(-22 * dt);
+    const m = motionRef.current;
+    const s = scratch.current;
+    const target = targetRef.current;
+
+    const hasMotion =
+      Math.abs(m.yaw) > 1e-5 ||
+      Math.abs(m.pitch) > 1e-5 ||
+      Math.abs(m.roll) > 1e-5 ||
+      Math.abs(m.panX) > 1e-3 ||
+      Math.abs(m.panY) > 1e-3 ||
+      Math.abs(m.zoomDelta) > 1e-5;
+
+    if (hasMotion) {
+      const dYaw = m.yaw * alpha;
+      const dPitch = m.pitch * alpha;
+      const dRoll = m.roll * alpha;
+      const dPanX = m.panX * alpha;
+      const dPanY = m.panY * alpha;
+      const dZoom = m.zoomDelta * alpha;
+
+      m.yaw -= dYaw;
+      m.pitch -= dPitch;
+      m.roll -= dRoll;
+      m.panX -= dPanX;
+      m.panY -= dPanY;
+      m.zoomDelta -= dZoom;
+
+      s.offset.copy(camera.position).sub(target);
+      s.right.set(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+      s.up.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+      s.fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+
+      if (Math.abs(dYaw) > 1e-6 || Math.abs(dPitch) > 1e-6) {
+        s.qYaw.setFromAxisAngle(s.up, dYaw);
+        s.qPitch.setFromAxisAngle(s.right, dPitch);
+        s.qYaw.multiply(s.qPitch);
+        s.offset.applyQuaternion(s.qYaw);
+        camera.up.applyQuaternion(s.qYaw).normalize();
+      }
+
+      if (Math.abs(dRoll) > 1e-6) {
+        s.qRoll.setFromAxisAngle(s.fwd, dRoll);
+        camera.up.applyQuaternion(s.qRoll).normalize();
+      }
+
+      if (Math.abs(dZoom) > 1e-6) {
+        const newLen = THREE.MathUtils.clamp(s.offset.length() * Math.exp(dZoom), 2.5, 250);
+        s.offset.setLength(newLen);
+      }
+
+      if (Math.abs(dPanX) > 1e-4 || Math.abs(dPanY) > 1e-4) {
+        const panScale = s.offset.length() * 0.0015;
+        s.shift
+          .copy(s.right)
+          .multiplyScalar(dPanX * panScale)
+          .addScaledVector(s.up, dPanY * panScale);
+        target.add(s.shift);
+      }
+
+      camera.position.copy(target).add(s.offset);
+      camera.lookAt(target);
+    }
+
+    // Update bottom-right a/b/c axis SVG directly in the DOM (zero React re-renders!)
+    const svg = axisOverlayRef.current;
+    if (svg && camera.quaternion.angleTo(lastQuatRef.current) > 0.002) {
+      lastQuatRef.current.copy(camera.quaternion);
+      s.invQ.copy(camera.quaternion).invert();
+      const cx = 52;
+      const cy = 52;
+      const len = 34;
+
+      const projected = unitAxes.map((ax) => {
+        s.tmpV.copy(ax.vec).applyQuaternion(s.invQ);
+        return {
+          label: ax.label,
+          x: s.tmpV.x,
+          y: -s.tmpV.y,
+          z: s.tmpV.z,
+        };
+      });
+      projected.sort((p, q) => p.z - q.z);
+
+      for (const ax of projected) {
+        const g = svg.querySelector(`[data-axis="${ax.label}"]`) as SVGGElement | null;
+        if (!g) continue;
+        // Re-append in depth order so front axes draw on top
+        svg.appendChild(g);
+        g.setAttribute("opacity", ax.z < -0.15 ? "0.55" : "1");
+        const ex = (cx + ax.x * len).toFixed(1);
+        const ey = (cy + ax.y * len).toFixed(1);
+        const lx = (cx + ax.x * (len + 11)).toFixed(1);
+        const ly = (cy + ax.y * (len + 11) + 3.5).toFixed(1);
+        const line = g.querySelector("line");
+        const dot = g.querySelector("circle");
+        const txt = g.querySelector("text");
+        if (line) {
+          line.setAttribute("x2", ex);
+          line.setAttribute("y2", ey);
+        }
+        if (dot) {
+          dot.setAttribute("cx", ex);
+          dot.setAttribute("cy", ey);
+        }
+        if (txt) {
+          txt.setAttribute("x", lx);
+          txt.setAttribute("y", ly);
+        }
+      }
+    }
   });
 
   React.useEffect(() => {
     if (!command) return;
     targetRef.current.set(0, 0, 0);
+    motionRef.current = { yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0, zoomDelta: 0 };
     if (command.preset === "default") {
       camera.position.set(12, 10, 14);
       camera.up.set(0, 1, 0);
@@ -283,50 +386,49 @@ function CameraController({
   return null;
 }
 
-const AxisReferenceOverlay: React.FC<{ axes: AxisScreenVec[] }> = ({ axes }) => {
-  const size = 104;
-  const cx = size / 2;
-  const cy = size / 2;
-  const len = 34;
+const AxisReferenceOverlay: React.FC<{ svgRef: React.RefObject<SVGSVGElement> }> =
+  React.memo(({ svgRef }) => {
+    const size = 104;
+    const cx = 52;
+    const cy = 52;
+    const initial: { label: "a" | "b" | "c"; color: string; ex: number; ey: number }[] = [
+      { label: "a", color: "#f87171", ex: cx + 34, ey: cy },
+      { label: "b", color: "#4ade80", ex: cx, ey: cy - 34 },
+      { label: "c", color: "#60a5fa", ex: cx, ey: cy },
+    ];
 
-  return (
-    <div
-      style={{
-        position: "absolute",
-        right: 14,
-        bottom: 14,
-        width: size,
-        height: size,
-        background: "rgba(11, 16, 23, 0.78)",
-        border: "1px solid var(--border)",
-        borderRadius: 8,
-        pointerEvents: "none",
-        backdropFilter: "blur(6px)",
-      }}
-    >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle cx={cx} cy={cy} r={2.5} fill="#94a3b8" />
-        {axes.map((ax) => {
-          const ex = cx + ax.x * len;
-          const ey = cy + ax.y * len;
-          const lx = cx + ax.x * (len + 11);
-          const ly = cy + ax.y * (len + 11) + 3.5;
-          const opacity = ax.z < -0.15 ? 0.55 : 1.0;
-          return (
-            <g key={ax.label} opacity={opacity}>
+    return (
+      <div
+        style={{
+          position: "absolute",
+          right: 14,
+          bottom: 14,
+          width: size,
+          height: size,
+          background: "rgba(11, 16, 23, 0.78)",
+          border: "1px solid var(--border)",
+          borderRadius: 8,
+          pointerEvents: "none",
+          backdropFilter: "blur(6px)",
+        }}
+      >
+        <svg ref={svgRef} width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          <circle cx={cx} cy={cy} r={2.5} fill="#94a3b8" />
+          {initial.map((ax) => (
+            <g key={ax.label} data-axis={ax.label}>
               <line
                 x1={cx}
                 y1={cy}
-                x2={ex}
-                y2={ey}
+                x2={ax.ex}
+                y2={ax.ey}
                 stroke={ax.color}
                 strokeWidth={2}
                 strokeLinecap="round"
               />
-              <circle cx={ex} cy={ey} r={2.4} fill={ax.color} />
+              <circle cx={ax.ex} cy={ax.ey} r={2.4} fill={ax.color} />
               <text
-                x={lx}
-                y={ly}
+                x={ax.ex}
+                y={ax.ey}
                 fill={ax.color}
                 fontSize="11.5"
                 fontWeight="700"
@@ -336,12 +438,11 @@ const AxisReferenceOverlay: React.FC<{ axes: AxisScreenVec[] }> = ({ axes }) => 
                 {ax.label}
               </text>
             </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
-};
+          ))}
+        </svg>
+      </div>
+    );
+  });
 
 export const Structure3DView: React.FC<Props> = ({
   scene,
@@ -353,11 +454,7 @@ export const Structure3DView: React.FC<Props> = ({
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [showCell, setShowCell] = useState(true);
   const [showBonds, setShowBonds] = useState(true);
-  const [axesScreen, setAxesScreen] = useState<AxisScreenVec[]>([
-    { label: "a", color: "#f87171", x: 1, y: 0, z: 0 },
-    { label: "b", color: "#4ade80", x: 0, y: -1, z: 0 },
-    { label: "c", color: "#60a5fa", x: 0, y: 0, z: 1 },
-  ]);
+  const axisOverlayRef = useRef<SVGSVGElement | null>(null);
 
   const handleResetAll = () => {
     setShowCell(true);
@@ -417,12 +514,12 @@ export const Structure3DView: React.FC<Props> = ({
           <CameraController
             command={cameraCmd}
             scene={scene}
-            onAxesUpdate={setAxesScreen}
+            axisOverlayRef={axisOverlayRef}
           />
         </Canvas>
 
         {/* Bottom-Right Live Crystallographic a, b, c Axis Reference */}
-        <AxisReferenceOverlay axes={axesScreen} />
+        <AxisReferenceOverlay svgRef={axisOverlayRef} />
 
         <div className="hud-overlay">
           {hoveredAtom ? (
