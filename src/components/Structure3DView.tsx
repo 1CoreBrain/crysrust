@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Line } from "@react-three/drei";
+import { Html, Line } from "@react-three/drei";
 import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
@@ -548,6 +548,36 @@ export const Structure3DView: React.FC<Props> = ({
             scene.cell_edges.map((edge, idx) => (
               <Line key={idx} points={edge} color={theme.cellEdge} lineWidth={1.3} />
             ))}
+
+          {/* Hovered atom name callout right beside the atom */}
+          {hoveredAtom && (
+            <Html
+              position={[
+                hoveredAtom.cart[0] + hoveredAtom.radius + 0.18,
+                hoveredAtom.cart[1] + hoveredAtom.radius + 0.12,
+                hoveredAtom.cart[2],
+              ]}
+              style={{ pointerEvents: "none", userSelect: "none" }}
+              zIndexRange={[10, 0]}
+            >
+              <div
+                style={{
+                  background: "var(--hud-bg)",
+                  color: "var(--text)",
+                  border: "1px solid var(--accent)",
+                  borderRadius: 5,
+                  padding: "2px 7px",
+                  fontFamily: "var(--mono)",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.22)",
+                }}
+              >
+                {hoveredAtom.label}
+              </div>
+            </Html>
+          )}
 
           <CameraController
             command={cameraCmd}
