@@ -212,7 +212,11 @@ export default function App() {
       {/* Left Sidebar */}
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-badge">Cr</div>
+          <img
+            src={`/logos/${themeId}.png`}
+            alt="CrysRust Logo"
+            className="brand-logo"
+          />
           <div>
             <h1>CrysRust</h1>
             <p>Rust + Tauri v2 Crystallography</p>
