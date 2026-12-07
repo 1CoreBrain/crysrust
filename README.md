@@ -54,5 +54,3 @@ pnpm tauri build
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
-CrysRust is an independent open-source project.
