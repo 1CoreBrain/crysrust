@@ -6,7 +6,7 @@
 
 1. **CIF & CMTX Parsing & Export**
    - Full **IUCr `.cif`** parser & exporter (unit cell, space-group H–M / Hall / IT number, explicit symmetry operations, fractional & Cartesian sites, occupancies, $U_{\text{iso}}/B_{\text{iso}}$, anisotropic $U_{ij}$).
-   - **CrystalMaker Text (`.cmtx`)** parser & exporter (`TITL`, `NOTE`, `CELL`, `SPGR`, `SYMM`, `OSHF`, `ATOM`, `OCCU`, `UISO`/`UANI`/`BANI`, `BOND`/`BRNG`).
+   - **CMTX (`.cmtx`)** plain-text structure parser & exporter (`TITL`, `NOTE`, `CELL`, `SPGR`, `SYMM`, `OSHF`, `ATOM`, `OCCU`, `UISO`/`UANI`/`BANI`, `BOND`/`BRNG`).
    - Embedded **564-entry IUCr 230 space-group table** (all Hall/H–M settings and origin choices such as `F d -3 m :2`).
    - Built-in sample structures: Silicon (Si), Halite (NaCl), $\alpha$-Quartz ($\text{SiO}_2$), Barium Titanate ($\text{BaTiO}_3$), and Gold (Au).
 2. **3D Crystal Structure Visualization**
@@ -55,4 +55,4 @@ pnpm tauri build
 
 MIT — see [LICENSE](LICENSE).
 
-CrysRust is an independent open-source project and is not affiliated with, endorsed by, or sponsored by CrystalMaker Software Ltd. or any other commercial crystallography software vendor.
+CrysRust is an independent open-source project.
