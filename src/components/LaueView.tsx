@@ -255,6 +255,7 @@ export const LaueView: React.FC<Props> = ({
   const [showLabels, setShowLabels] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
   const [showStereogram, setShowStereogram] = useState(true);
+  const [viewportTick, setViewportTick] = useState(0);
 
   // At-most-one accordion: at most one section open at any time (all can be closed)
   const [openSection, setOpenSection] = useState<
@@ -289,27 +290,36 @@ export const LaueView: React.FC<Props> = ({
     onReset();
   };
 
+  // Redraw crisp full-bleed canvas whenever window/viewport resizes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const obs = new ResizeObserver(() => setViewportTick((t) => t + 1));
+    obs.observe(canvas);
+    return () => obs.disconnect();
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !result) return;
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    const size = Math.max(240, Math.min(rect.width, rect.height));
-    canvas.width = Math.floor(size * dpr);
-    canvas.height = Math.floor(size * dpr);
+    const width = Math.max(240, rect.width);
+    const height = Math.max(240, rect.height);
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.scale(dpr, dpr);
 
     ctx.fillStyle = theme.plotBg;
-    ctx.fillRect(0, 0, size, size);
+    ctx.fillRect(0, 0, width, height);
 
-    const cx = size / 2;
-    const cy = size / 2;
-    const scaleX = (size * 0.9) / result.detector_width_mm;
-    const scaleY = (size * 0.9) / result.detector_height_mm;
-    const scale = Math.min(scaleX, scaleY);
+    const cx = width / 2;
+    const cy = height / 2;
+    // Isotropic px/mm scale (100 mm fits vertically; wider aspect ratio shows full horizontal field)
+    const scale = (Math.min(width, height) * 0.95) / 100;
 
     if (detectorDisplay.show000) {
       const r000 = Math.max(
@@ -331,6 +341,7 @@ export const LaueView: React.FC<Props> = ({
     for (const spot of result.spots) {
       const sx = cx + spot.x_mm * scale;
       const sy = cy - spot.y_mm * scale;
+      if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
       const clipped = Math.min(1.0, spot.intensity / sat);
       const shaped = Math.pow(Math.max(0.005, clipped), 1 / gamma);
       const radius = (1.6 + shaped * 5.6) * detectorDisplay.spotSize;
@@ -368,9 +379,9 @@ export const LaueView: React.FC<Props> = ({
       const boxH = 20;
       let bx = sx + 12;
       let by = sy - boxH / 2;
-      if (bx + boxW > size - 6) bx = sx - boxW - 12;
+      if (bx + boxW > width - 6) bx = sx - boxW - 12;
       if (by < 6) by = 6;
-      if (by + boxH > size - 6) by = size - boxH - 6;
+      if (by + boxH > height - 6) by = height - boxH - 6;
 
       ctx.fillStyle = theme.laueHoverBg;
       ctx.strokeStyle = theme.laueHoverBorder;
@@ -391,6 +402,7 @@ export const LaueView: React.FC<Props> = ({
     showLabels,
     detectorDisplay,
     theme,
+    viewportTick,
   ]);
 
   // Global mousemove/mouseup listeners for unrestricted screen-space quaternion tumbling
@@ -462,9 +474,8 @@ export const LaueView: React.FC<Props> = ({
     e.preventDefault();
 
     const rect = canvas.getBoundingClientRect();
-    const size = Math.max(240, Math.min(rect.width, rect.height));
-    const detW = result?.detector_width_mm ?? params.detector_width_mm;
-    const scalePxPerMm = (size * 0.9) / Math.max(1, detW);
+    const minDim = Math.max(240, Math.min(rect.width, rect.height));
+    const scalePxPerMm = (minDim * 0.95) / 100;
     // Exact 1:1 cursor tracking: beam deflects by 2*dAlpha => dx_px = 2 * D * scale * dAlpha
     const radPerPx = 1 / (2 * Math.max(10, params.detector_distance_mm) * scalePxPerMm);
 
@@ -498,7 +509,6 @@ export const LaueView: React.FC<Props> = ({
     const centerY = rect.top + rect.height / 2;
     const isSpin = e.shiftKey || e.button === 2;
 
-    // Fast stereographic dragging (~2 / r rad/px so poles track cursor quickly across the sphere)
     const stereoRadiusPx = 50;
     const radPerPx = 2.0 / stereoRadiusPx;
 
@@ -536,15 +546,13 @@ export const LaueView: React.FC<Props> = ({
     const canvas = canvasRef.current;
     if (!canvas || !result) return;
     const rect = canvas.getBoundingClientRect();
-    const size = Math.max(240, Math.min(rect.width, rect.height));
+    const width = Math.max(240, rect.width);
+    const height = Math.max(240, rect.height);
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
-    const cx = size / 2;
-    const cy = size / 2;
-    const scale = Math.min(
-      (size * 0.9) / result.detector_width_mm,
-      (size * 0.9) / result.detector_height_mm
-    );
+    const cx = width / 2;
+    const cy = height / 2;
+    const scale = (Math.min(width, height) * 0.95) / 100;
 
     let closest: LaueSpot | null = null;
     let bestDist = 14;
@@ -588,39 +596,25 @@ export const LaueView: React.FC<Props> = ({
       <div
         className="viewport"
         style={{
-          alignItems: "center",
-          justifyContent: "center",
-          padding: 18,
-          background: theme.canvasBg,
+          background: theme.plotBg,
         }}
       >
-        <div
-          style={{
-            width: "min(76vh, 720px)",
-            height: "min(76vh, 720px)",
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            overflow: "hidden",
-            position: "relative",
+        <canvas
+          ref={canvasRef}
+          onMouseDown={handleCanvasMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => {
+            if (!dragRef.current?.active) setHoveredSpot(null);
           }}
-        >
-          <canvas
-            ref={canvasRef}
-            onMouseDown={handleCanvasMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={() => {
-              if (!dragRef.current?.active) setHoveredSpot(null);
-            }}
-            onWheel={handleWheel}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{
-              width: "100%",
-              height: "100%",
-              display: "block",
-              cursor: isDragging ? "grabbing" : "grab",
-            }}
-          />
-        </div>
+          onWheel={handleWheel}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "block",
+            cursor: isDragging ? "grabbing" : "grab",
+          }}
+        />
 
         {/* Draggable Mini Stereogram on Top-Right */}
         {showStereogram && result?.stereogram_axes ? (
@@ -649,8 +643,14 @@ export const LaueView: React.FC<Props> = ({
           </button>
         )}
 
-        {/* Bottom HUD Overlay */}
-        <div className="hud-overlay">
+        {/* Opaque Bottom HUD Bar */}
+        <div
+          className="hud-overlay"
+          style={{
+            background: "var(--panel)",
+            backdropFilter: "none",
+          }}
+        >
           {hoveredSpot ? (
             <div>
               <strong>({hoveredSpot.hkl.join(" ")})</strong>
