@@ -51,10 +51,8 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-## Creating a Release
-
-Push a version tag (e.g., `v0.1.0`) to trigger `.github/workflows/release.yml`, which builds and attaches native installers for Windows, macOS, and Linux via `tauri-apps/tauri-action`.
-
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+CrysRust is an independent open-source project and is not affiliated with, endorsed by, or sponsored by CrystalMaker Software Ltd. or any other commercial crystallography software vendor.
