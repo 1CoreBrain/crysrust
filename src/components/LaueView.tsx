@@ -135,6 +135,13 @@ const MiniStereogram: React.FC<{
   const bcArc = buildGreatCirclePoints(b, c, cx, cy, r);
   const caArc = buildGreatCirclePoints(c, a, cx, cy, r);
 
+  const bodyBg = theme.isLight
+    ? "rgba(255, 255, 255, 0.36)"
+    : "rgba(18, 18, 22, 0.38)";
+  const circleFill = theme.isLight
+    ? "rgba(248, 250, 252, 0.28)"
+    : "rgba(15, 15, 18, 0.30)";
+
   return (
     <div
       style={{
@@ -142,21 +149,22 @@ const MiniStereogram: React.FC<{
         top: 14,
         right: 14,
         width: size + 16,
-        background: "var(--hud-bg)",
         border: "1px solid var(--border)",
         borderRadius: 8,
-        padding: "6px 8px 8px 8px",
-        backdropFilter: "blur(6px)",
-        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.16)",
+        overflow: "hidden",
+        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.14)",
         userSelect: "none",
       }}
     >
+      {/* Opaque top header bar */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          marginBottom: 2,
+          padding: "5px 8px",
+          background: "var(--panel)",
+          borderBottom: "1px solid var(--border)",
           fontSize: 10.5,
           color: "var(--muted)",
           fontWeight: 600,
@@ -178,22 +186,24 @@ const MiniStereogram: React.FC<{
           <X size={13} />
         </button>
       </div>
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        onMouseDown={onMouseDown}
-        onContextMenu={(e) => e.preventDefault()}
-        style={{ cursor: isDragging ? "grabbing" : "grab", display: "block" }}
-      >
-        <circle
-          cx={cx}
-          cy={cy}
-          r={r}
-          fill={theme.stereoBg}
-          stroke={theme.stereoCircle}
-          strokeWidth="1.2"
-        />
+      {/* Semi-transparent stereogram body */}
+      <div style={{ background: bodyBg, padding: "4px 8px 8px 8px" }}>
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          onMouseDown={onMouseDown}
+          onContextMenu={(e) => e.preventDefault()}
+          style={{ cursor: isDragging ? "grabbing" : "grab", display: "block" }}
+        >
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill={circleFill}
+            stroke={theme.stereoCircle}
+            strokeWidth="1.2"
+          />
         {abArc && (
           <polyline fill="none" stroke="rgba(59, 130, 246, 0.45)" strokeWidth="1" points={abArc} />
         )}
@@ -227,7 +237,8 @@ const MiniStereogram: React.FC<{
             </g>
           );
         })}
-      </svg>
+        </svg>
+      </div>
     </div>
   );
 };
