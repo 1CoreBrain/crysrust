@@ -44,7 +44,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install frontend dependencies
         run: pnpm install
@@ -59,7 +59,16 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "CrysRust v__VERSION__"
-          releaseBody: "Cross-platform native CrysRust release (Rust + Tauri v2)."
-          releaseDraft: true
+          releaseBody: |
+            ## CrysRust v__VERSION__
+            Open-source cross-platform Crystallography & Diffraction Studio built with Rust + Tauri v2 and React + Three.js.
+
+            ### Highlights
+            - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
+            - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
+            - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
+            - **Single-Crystal Laue Simulator** with full-frame Back-Reflection & Transmission detectors, 1:1 cursor-tracking 3D quaternion drag, draggable semi-transparent Mini Stereogram, and `a/b/c/a*/b*/c*` zone axes
+            - **3 Built-in Themes** (Nordic Light, Obsidian, Alabaster) with matching Matte Gouache icons
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
