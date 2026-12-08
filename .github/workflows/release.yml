@@ -7,7 +7,59 @@ on:
   workflow_dispatch:
 
 jobs:
+  create-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create GitHub Release (avoid parallel matrix race)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
+          cat <<'EOF' | sed "s/__VERSION__/${VERSION}/g" > release_notes.md
+          ## CrysRust v__VERSION__
+          Open-source cross-platform Crystallography & Diffraction Studio built with Rust + Tauri v2 and React + Three.js.
+
+          ### Which File Should I Download?
+
+          | Platform | Architecture / Distro | Recommended File | Alternative / Notes |
+          | --- | --- | --- | --- |
+          | **Windows** | 64-bit (`x64`) | `CrysRust___VERSION___x64-setup.exe` | `CrysRust___VERSION___x64_en-US.msi` (MSI installer) |
+          | **macOS** | Apple Silicon (M1 / M2 / M3 / M4) | `CrysRust___VERSION___aarch64.dmg` | `CrysRust_aarch64.app.tar.gz` (archive) |
+          | **macOS** | Intel (`x86_64`) | `CrysRust___VERSION___x64.dmg` | `CrysRust_x64.app.tar.gz` (archive) |
+          | **Linux** | Ubuntu / Debian / Mint | `CrysRust___VERSION___amd64.deb` | Install with `sudo apt install ./CrysRust___VERSION___amd64.deb` |
+          | **Linux** | Fedora / RHEL / openSUSE | `CrysRust-__VERSION__-1.x86_64.rpm` | Install with `sudo dnf install ./CrysRust-__VERSION__-1.x86_64.rpm` |
+          | **Linux** | Any distro (Portable) | `CrysRust___VERSION___amd64.AppImage` | Run `chmod +x CrysRust___VERSION___amd64.AppImage && ./CrysRust___VERSION___amd64.AppImage` |
+
+          > **First-launch note (unsigned open-source build):**
+          > - **macOS:** Drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal if Gatekeeper reports it is damaged or from an unidentified developer.
+          > - **Windows:** In Microsoft Edge, click `...` → **Keep** → **Show more** → **Keep anyway**; if SmartScreen appears on launch, click **More info** → **Run anyway**.
+
+          ### What's New in v__VERSION__
+          - **Interactive Logo Settings Menu:** Hover over the top-left logo to enlarge it, right-click for tactile shrink feedback, and left-click to open the settings dropdown.
+          - **Persistent Preferences:** Save default startup view, Powder XRD target/wavelength (`Cu` / `Mo` / `Co` / `Cr` / Custom), Laue detector mode, Mini Stereogram visibility & body opacity, 3D polyhedra visibility, and Always on Top across restarts.
+          - **Always on Top & Global Reset:** Pin CrysRust above other lab software windows or reset all views and parameters to your saved defaults in one click.
+          - **Built-in Help, Updates & About:** Offline controls guide, on-demand GitHub Releases update checker, quick issue reporting, and version/license info.
+
+          ### Core Highlights
+          - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
+          - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
+          - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
+          - **Single-Crystal Laue Simulator** with full-frame Back-Reflection & Transmission detectors, 1:1 cursor-tracking 3D quaternion drag, draggable semi-transparent Mini Stereogram, and `a/b/c/a*/b*/c*` zone axes
+          - **3 Built-in Themes** (Nordic Light, Obsidian, Alabaster) with matching Matte Gouache icons
+          EOF
+
+          if ! gh release view "v${VERSION}" >/dev/null 2>&1; then
+            gh release create "v${VERSION}" \
+              --title "CrysRust v${VERSION}" \
+              --notes-file release_notes.md
+          fi
+
   publish-tauri:
+    needs: create-release
     permissions:
       contents: write
     strategy:
@@ -75,10 +127,16 @@ jobs:
             | **Linux** | Any distro (Portable) | `CrysRust___VERSION___amd64.AppImage` | Run `chmod +x CrysRust___VERSION___amd64.AppImage && ./CrysRust___VERSION___amd64.AppImage` |
 
             > **First-launch note (unsigned open-source build):**
-            > - **macOS:** If Gatekeeper says the app is damaged or from an unidentified developer, drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal.
-            > - **Windows:** If SmartScreen appears, click **More info** → **Run anyway**.
+            > - **macOS:** Drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal if Gatekeeper reports it is damaged or from an unidentified developer.
+            > - **Windows:** In Microsoft Edge, click `...` → **Keep** → **Show more** → **Keep anyway**; if SmartScreen appears on launch, click **More info** → **Run anyway**.
 
-            ### Highlights
+            ### What's New in v__VERSION__
+            - **Interactive Logo Settings Menu:** Hover over the top-left logo to enlarge it, right-click for tactile shrink feedback, and left-click to open the settings dropdown.
+            - **Persistent Preferences:** Save default startup view, Powder XRD target/wavelength (`Cu` / `Mo` / `Co` / `Cr` / Custom), Laue detector mode, Mini Stereogram visibility & body opacity, 3D polyhedra visibility, and Always on Top across restarts.
+            - **Always on Top & Global Reset:** Pin CrysRust above other lab software windows or reset all views and parameters to your saved defaults in one click.
+            - **Built-in Help, Updates & About:** Offline controls guide, on-demand GitHub Releases update checker, quick issue reporting, and version/license info.
+
+            ### Core Highlights
             - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
             - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
             - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
