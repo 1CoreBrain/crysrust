@@ -4,15 +4,24 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   buildScene3D,
   exportStructure,
+  getAppVersion,
   isTauriRuntime,
   listSamples,
   loadSample,
+  openExternalUrl,
   parseStructure,
   setWindowIcon,
   simulateLaue,
   simulatePowderXRD,
 } from "./api/client";
+import {
+  AboutModal,
+  HelpModal,
+  PreferencesModal,
+  UpdateModal,
+} from "./components/AppModals";
 import { LaueView } from "./components/LaueView";
+import { LogoMenu } from "./components/LogoMenu";
 import { PowderXRDView } from "./components/PowderXRDView";
 import { Structure3DView } from "./components/Structure3DView";
 import type {
@@ -25,53 +34,24 @@ import type {
   Scene3D,
   Scene3DOptions,
 } from "./types/crystal";
+import {
+  buildDefaultLaueParams,
+  buildDefaultSceneOptions,
+  buildDefaultXrdParams,
+  loadPreferences,
+  savePreferences,
+  type AppPreferences,
+  type AppTab,
+} from "./types/preferences";
 import { THEME_LIST, THEMES, type ThemeId } from "./types/theme";
 
-type Tab = "3d" | "xrd" | "laue";
+type ActiveModal = "help" | "update" | "preferences" | "about" | null;
 
-const DEFAULT_SCENE_OPTIONS: Scene3DOptions = {
-  supercell: [1, 1, 1],
-  bond_factor: 1.18,
-  show_polyhedra: true,
-  poly_min_coord: 4,
-};
-
-const DEFAULT_XRD_PARAMS: PowderXRDParams = {
-  wavelength: 1.540598,
-  wavelength_ka2: 1.544426,
-  ka2_ratio: 0.5,
-  two_theta_min: 10,
-  two_theta_max: 90,
-  step: 0.05,
-  profile: "pseudo_voigt",
-  eta: 0.5,
-  caglioti_u: 0.01,
-  caglioti_v: -0.005,
-  caglioti_w: 0.025,
-  march_dollase_r: 1.0,
-  march_dollase_hkl: [0, 0, 1],
-  monochromator_angle: 0.0,
-};
-
-const DEFAULT_LAUE_PARAMS: LaueParams = {
-  mode: "back_reflection",
-  lambda_min: 0.5,
-  lambda_max: 2.5,
-  d_min: 0.6,
-  detector_distance_mm: 35,
-  detector_width_mm: 180,
-  detector_height_mm: 140,
-  zone_axis: [0, 0, 1],
-  tilt_x_deg: 0,
-  tilt_y_deg: 0,
-  spin_z_deg: 0,
-  max_hkl: 12,
-  orientation_quat: null,
-  polarized: true,
-  zone_axis_reciprocal: false,
-};
+const ISSUES_URL = "https://github.com/1CoreBrain/crysrust/issues";
 
 export default function App() {
+  const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
+
   const [themeId, setThemeId] = useState<ThemeId>(() => {
     const saved = typeof window !== "undefined" ? localStorage.getItem("crysrust-theme") : null;
     if (saved === "nordic-light" || saved === "obsidian-rust" || saved === "alabaster-paper") {
@@ -92,23 +72,46 @@ export default function App() {
     setWindowIcon(themeId).catch(() => {});
   }, [themeId]);
 
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    getCurrentWindow().setAlwaysOnTop(preferences.alwaysOnTop).catch(() => {});
+  }, [preferences.alwaysOnTop]);
+
+  const [appVersion, setAppVersion] = useState<string>("0.1.0");
+  useEffect(() => {
+    getAppVersion()
+      .then((v) => {
+        if (v) setAppVersion(v);
+      })
+      .catch(() => {});
+  }, []);
+
   const [samples, setSamples] = useState<SampleInfo[]>([]);
   const [importedStructures, setImportedStructures] = useState<
     Record<string, CrystalStructure>
   >({});
   const [activeSampleId, setActiveSampleId] = useState<string>("silicon");
   const [structure, setStructure] = useState<CrystalStructure | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>("3d");
+  const [activeTab, setActiveTab] = useState<AppTab>(() => preferences.defaultTab);
   const [error, setError] = useState<string | null>(null);
 
-  const [sceneOptions, setSceneOptions] = useState<Scene3DOptions>(DEFAULT_SCENE_OPTIONS);
+  const [sceneOptions, setSceneOptions] = useState<Scene3DOptions>(() =>
+    buildDefaultSceneOptions(preferences)
+  );
   const [scene3d, setScene3d] = useState<Scene3D | null>(null);
 
-  const [xrdParams, setXrdParams] = useState<PowderXRDParams>(DEFAULT_XRD_PARAMS);
+  const [xrdParams, setXrdParams] = useState<PowderXRDParams>(() =>
+    buildDefaultXrdParams(preferences)
+  );
   const [xrdResult, setXrdResult] = useState<PowderXRDResult | null>(null);
 
-  const [laueParams, setLaueParams] = useState<LaueParams>(DEFAULT_LAUE_PARAMS);
+  const [laueParams, setLaueParams] = useState<LaueParams>(() =>
+    buildDefaultLaueParams(preferences)
+  );
   const [laueResult, setLaueResult] = useState<LaueResult | null>(null);
+
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [resetNonce, setResetNonce] = useState<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -216,17 +219,55 @@ export default function App() {
     }
   };
 
+  const handleToggleAlwaysOnTop = () => {
+    setPreferences((prev) => {
+      const next = { ...prev, alwaysOnTop: !prev.alwaysOnTop };
+      savePreferences(next);
+      return next;
+    });
+  };
+
+  const handleSavePreferences = (next: AppPreferences) => {
+    savePreferences(next);
+    setPreferences(next);
+    setSceneOptions((prev) => ({ ...prev, show_polyhedra: next.sceneShowPolyhedra }));
+    setXrdParams((prev) => ({
+      ...prev,
+      wavelength: next.xrdWavelength,
+      wavelength_ka2: next.xrdKa2Ratio > 0 ? next.xrdWavelengthKa2 : null,
+      ka2_ratio: next.xrdKa2Ratio,
+    }));
+    setLaueParams((prev) => ({ ...prev, mode: next.laueMode }));
+  };
+
+  const handleResetAll = () => {
+    setSceneOptions(buildDefaultSceneOptions(preferences));
+    setXrdParams(buildDefaultXrdParams(preferences));
+    setLaueParams(buildDefaultLaueParams(preferences));
+    setResetNonce((n) => n + 1);
+  };
+
+  const handleOpenUrl = (url: string) => {
+    openExternalUrl(url).catch((err) => setError(String(err)));
+  };
+
   return (
     <div className="app-shell">
       {/* Left Sidebar */}
       <aside className="sidebar">
-        <div className="brand" data-tauri-drag-region>
-          <img
-            src={`/logos/${themeId}.png`}
-            alt="CrysRust Logo"
-            className="brand-logo"
+        <div className="brand">
+          <LogoMenu
+            themeId={themeId}
+            alwaysOnTop={preferences.alwaysOnTop}
+            onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
+            onOpenPreferences={() => setActiveModal("preferences")}
+            onResetAll={handleResetAll}
+            onOpenHelp={() => setActiveModal("help")}
+            onCheckUpdates={() => setActiveModal("update")}
+            onReportIssue={() => handleOpenUrl(ISSUES_URL)}
+            onOpenAbout={() => setActiveModal("about")}
           />
-          <div data-tauri-drag-region>
+          <div className="brand-text" data-tauri-drag-region>
             <h1>CrysRust</h1>
             <p>Crystallography &amp; Diffraction Studio</p>
           </div>
@@ -400,8 +441,9 @@ export default function App() {
             scene={scene3d}
             options={sceneOptions}
             onChangeOptions={setSceneOptions}
-            onReset={() => setSceneOptions(DEFAULT_SCENE_OPTIONS)}
+            onReset={() => setSceneOptions(buildDefaultSceneOptions(preferences))}
             theme={activeTheme}
+            resetNonce={resetNonce}
           />
         )}
         {activeTab === "xrd" && (
@@ -409,8 +451,9 @@ export default function App() {
             result={xrdResult}
             params={xrdParams}
             onChangeParams={setXrdParams}
-            onReset={() => setXrdParams(DEFAULT_XRD_PARAMS)}
+            onReset={() => setXrdParams(buildDefaultXrdParams(preferences))}
             theme={activeTheme}
+            resetNonce={resetNonce}
           />
         )}
         {activeTab === "laue" && (
@@ -418,11 +461,43 @@ export default function App() {
             result={laueResult}
             params={laueParams}
             onChangeParams={setLaueParams}
-            onReset={() => setLaueParams(DEFAULT_LAUE_PARAMS)}
+            onReset={() => setLaueParams(buildDefaultLaueParams(preferences))}
             theme={activeTheme}
+            defaultShowStereogram={preferences.laueShowStereogram}
+            stereogramOpacity={preferences.laueStereogramOpacity}
+            resetNonce={resetNonce}
           />
         )}
       </main>
+
+      {activeModal === "help" && <HelpModal onClose={() => setActiveModal(null)} />}
+      {activeModal === "update" && (
+        <UpdateModal
+          currentVersion={appVersion}
+          onClose={() => setActiveModal(null)}
+          onOpenUrl={handleOpenUrl}
+        />
+      )}
+      {activeModal === "preferences" && (
+        <PreferencesModal
+          preferences={preferences}
+          currentTab={activeTab}
+          currentXrdParams={xrdParams}
+          currentLaueParams={laueParams}
+          currentSceneOptions={sceneOptions}
+          currentAlwaysOnTop={preferences.alwaysOnTop}
+          onSave={handleSavePreferences}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === "about" && (
+        <AboutModal
+          themeId={themeId}
+          version={appVersion}
+          onClose={() => setActiveModal(null)}
+          onOpenUrl={handleOpenUrl}
+        />
+      )}
     </div>
   );
 }

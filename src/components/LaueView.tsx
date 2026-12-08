@@ -10,6 +10,9 @@ interface Props {
   onChangeParams: (next: LaueParams) => void;
   onReset: () => void;
   theme: AppTheme;
+  defaultShowStereogram?: boolean;
+  stereogramOpacity?: number;
+  resetNonce?: number;
 }
 
 interface DetectorDisplaySettings {
@@ -109,9 +112,10 @@ const MiniStereogram: React.FC<{
   axes: [[number, number, number], [number, number, number], [number, number, number]];
   isDragging: boolean;
   theme: AppTheme;
+  bodyOpacity: number;
   onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
   onClose: () => void;
-}> = ({ axes, isDragging, theme, onMouseDown, onClose }) => {
+}> = ({ axes, isDragging, theme, bodyOpacity, onMouseDown, onClose }) => {
   const [a, b, c] = axes;
   const size = 152;
   const cx = size / 2;
@@ -135,12 +139,14 @@ const MiniStereogram: React.FC<{
   const bcArc = buildGreatCirclePoints(b, c, cx, cy, r);
   const caArc = buildGreatCirclePoints(c, a, cx, cy, r);
 
+  const op = Math.max(0.1, Math.min(1, bodyOpacity));
+  const circleOp = Math.max(0.08, Math.min(1, op * 0.78));
   const bodyBg = theme.isLight
-    ? "rgba(255, 255, 255, 0.36)"
-    : "rgba(18, 18, 22, 0.38)";
+    ? `rgba(255, 255, 255, ${op.toFixed(2)})`
+    : `rgba(18, 18, 22, ${op.toFixed(2)})`;
   const circleFill = theme.isLight
-    ? "rgba(248, 250, 252, 0.28)"
-    : "rgba(15, 15, 18, 0.30)";
+    ? `rgba(248, 250, 252, ${circleOp.toFixed(2)})`
+    : `rgba(15, 15, 18, ${circleOp.toFixed(2)})`;
 
   return (
     <div
@@ -249,12 +255,16 @@ export const LaueView: React.FC<Props> = ({
   onChangeParams,
   onReset,
   theme,
+  defaultShowStereogram,
+  stereogramOpacity,
+  resetNonce,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
-  const [showStereogram, setShowStereogram] = useState(true);
+  const [showStereogram, setShowStereogram] = useState(() => defaultShowStereogram ?? true);
+  const prevDefaultStereoRef = useRef(defaultShowStereogram);
   const [viewportTick, setViewportTick] = useState(0);
 
   // At-most-one accordion: at most one section open at any time (all can be closed)
@@ -283,9 +293,23 @@ export const LaueView: React.FC<Props> = ({
   paramsRef.current = params;
   const rafRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    if (prevDefaultStereoRef.current !== defaultShowStereogram) {
+      prevDefaultStereoRef.current = defaultShowStereogram;
+      setShowStereogram(defaultShowStereogram ?? true);
+    }
+  }, [defaultShowStereogram]);
+
+  useEffect(() => {
+    if (!resetNonce || resetNonce <= 0) return;
+    setShowLabels(true);
+    setShowStereogram(defaultShowStereogram ?? true);
+    setDetectorDisplay(DEFAULT_DETECTOR_SETTINGS);
+  }, [resetNonce, defaultShowStereogram]);
+
   const handleResetAll = () => {
     setShowLabels(true);
-    setShowStereogram(true);
+    setShowStereogram(defaultShowStereogram ?? true);
     setDetectorDisplay(DEFAULT_DETECTOR_SETTINGS);
     onReset();
   };
@@ -622,6 +646,7 @@ export const LaueView: React.FC<Props> = ({
             axes={result.stereogram_axes}
             isDragging={isDragging}
             theme={theme}
+            bodyOpacity={stereogramOpacity ?? 0.36}
             onMouseDown={handleStereogramMouseDown}
             onClose={() => setShowStereogram(false)}
           />

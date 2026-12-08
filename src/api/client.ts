@@ -67,3 +67,16 @@ export async function setWindowIcon(themeId: string): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke<void>("cmd_set_window_icon", { themeId });
 }
+
+export async function getAppVersion(): Promise<string> {
+  if (!isTauriRuntime()) return "0.1.0";
+  return invoke<string>("cmd_get_app_version");
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  return invoke<void>("cmd_open_external_url", { url });
+}

@@ -1,6 +1,7 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
+import { detectXrdTargetId, XRD_TARGET_PRESETS } from "../types/preferences";
 import type { AppTheme } from "../types/theme";
 
 interface Props {
@@ -9,18 +10,12 @@ interface Props {
   onChangeParams: (next: PowderXRDParams) => void;
   onReset: () => void;
   theme: AppTheme;
+  resetNonce?: number;
 }
 
 type AxisMode = "two_theta" | "d_spacing" | "q";
 type SortKey = "hkl" | "two_theta" | "d_spacing" | "q" | "intensity" | "multiplicity";
 type SortDir = "asc" | "desc";
-
-const RADIATIONS: { id: string; label: string; ka1: number; ka2: number }[] = [
-  { id: "cu", label: "Cu Kα (1.5406 Å)", ka1: 1.540598, ka2: 1.544426 },
-  { id: "mo", label: "Mo Kα (0.7093 Å)", ka1: 0.7093, ka2: 0.71359 },
-  { id: "co", label: "Co Kα (1.7890 Å)", ka1: 1.78897, ka2: 1.79285 },
-  { id: "cr", label: "Cr Kα (2.2897 Å)", ka1: 2.2897, ka2: 2.29361 },
-];
 
 export const PowderXRDView: React.FC<Props> = ({
   result,
@@ -28,10 +23,13 @@ export const PowderXRDView: React.FC<Props> = ({
   onChangeParams,
   onReset,
   theme,
+  resetNonce,
 }) => {
   const [axis, setAxis] = useState<AxisMode>("two_theta");
   const [hoveredPeak, setHoveredPeak] = useState<PowderPeak | null>(null);
-  const [sourceMode, setSourceMode] = useState<string>("cu");
+  const [sourceMode, setSourceMode] = useState<string>(() =>
+    detectXrdTargetId(params.wavelength)
+  );
   const [customLambdaText, setCustomLambdaText] = useState<string>(
     params.wavelength.toString()
   );
@@ -44,10 +42,37 @@ export const PowderXRDView: React.FC<Props> = ({
   const [plotPercent, setPlotPercent] = useState<number>(64);
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    setSourceMode((prev) => {
+      const parsedCustom = parseFloat(customLambdaText);
+      if (
+        prev === "custom" &&
+        Number.isFinite(parsedCustom) &&
+        Math.abs(parsedCustom - params.wavelength) < 1e-6
+      ) {
+        return "custom";
+      }
+      return detectXrdTargetId(params.wavelength);
+    });
+    setCustomLambdaText((prevText) => {
+      const parsed = parseFloat(prevText);
+      if (Number.isFinite(parsed) && Math.abs(parsed - params.wavelength) < 1e-6) {
+        return prevText;
+      }
+      return params.wavelength.toString();
+    });
+  }, [params.wavelength]);
+
+  useEffect(() => {
+    if (!resetNonce || resetNonce <= 0) return;
+    setAxis("two_theta");
+    setSortKey("two_theta");
+    setSortDir("asc");
+    setPlotPercent(64);
+  }, [resetNonce]);
+
   const handleResetAll = () => {
     setAxis("two_theta");
-    setSourceMode("cu");
-    setCustomLambdaText("1.540598");
     setSortKey("two_theta");
     setSortDir("asc");
     setPlotPercent(64);
@@ -206,7 +231,7 @@ export const PowderXRDView: React.FC<Props> = ({
       setCustomLambdaText(params.wavelength.toString());
       return;
     }
-    const found = RADIATIONS.find((r) => r.id === id);
+    const found = XRD_TARGET_PRESETS.find((r) => r.id === id);
     if (found) {
       setCustomLambdaText(found.ka1.toString());
       onChangeParams({
@@ -520,7 +545,7 @@ export const PowderXRDView: React.FC<Props> = ({
         <div className="field">
           <label>Radiation Source</label>
           <select value={sourceMode} onChange={(e) => handleSourceChange(e.target.value)}>
-            {RADIATIONS.map((r) => (
+            {XRD_TARGET_PRESETS.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
               </option>
@@ -553,7 +578,7 @@ export const PowderXRDView: React.FC<Props> = ({
               type="checkbox"
               checked={params.wavelength_ka2 !== null}
               onChange={(e) => {
-                const found = RADIATIONS.find((r) => r.id === sourceMode);
+                const found = XRD_TARGET_PRESETS.find((r) => r.id === sourceMode);
                 onChangeParams({
                   ...params,
                   wavelength_ka2: e.target.checked

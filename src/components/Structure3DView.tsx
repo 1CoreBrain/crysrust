@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, Line } from "@react-three/drei";
 import { RotateCcw } from "lucide-react";
@@ -12,6 +12,7 @@ interface Props {
   onChangeOptions: (next: Scene3DOptions) => void;
   onReset: () => void;
   theme: AppTheme;
+  resetNonce?: number;
 }
 
 interface AxisScreenVec {
@@ -487,12 +488,20 @@ export const Structure3DView: React.FC<Props> = ({
   onChangeOptions,
   onReset,
   theme,
+  resetNonce,
 }) => {
   const [hoveredAtom, setHoveredAtom] = useState<ExpandedAtom | null>(null);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const [showCell, setShowCell] = useState(true);
   const [showBonds, setShowBonds] = useState(true);
   const axisOverlayRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    if (!resetNonce || resetNonce <= 0) return;
+    setShowCell(true);
+    setShowBonds(true);
+    setCameraCmd({ preset: "default", nonce: Date.now() });
+  }, [resetNonce]);
 
   const handleResetAll = () => {
     setShowCell(true);

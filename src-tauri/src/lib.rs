@@ -110,6 +110,28 @@ fn cmd_set_window_icon(window: tauri::Window, theme_id: String) -> Result<(), St
     window.set_icon(img).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn cmd_get_app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+fn cmd_open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/1CoreBrain/crysrust") {
+        return Err("Unsupported external URL".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(&url).spawn();
+
+    status.map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -136,6 +158,8 @@ pub fn run() {
             cmd_simulate_powder_xrd,
             cmd_simulate_laue,
             cmd_set_window_icon,
+            cmd_get_app_version,
+            cmd_open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CrysRust Tauri application");
