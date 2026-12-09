@@ -78,7 +78,7 @@ export async function setWindowIcon(themeId: string): Promise<void> {
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriRuntime()) return "0.2.0";
+  if (!isTauriRuntime()) return "0.2.1";
   return invoke<string>("cmd_get_app_version");
 }
 
