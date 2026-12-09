@@ -1,19 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
-import { detectXrdTargetId, XRD_TARGET_PRESETS } from "../types/preferences";
+import { detectXrdTargetId, XRD_TARGET_PRESETS, type AxisMode } from "../types/preferences";
 import type { AppTheme } from "../types/theme";
+import { SliderInput } from "./SliderInput";
 
 interface Props {
   result: PowderXRDResult | null;
   params: PowderXRDParams;
   onChangeParams: (next: PowderXRDParams) => void;
+  axis: AxisMode;
+  onChangeAxis: (next: AxisMode) => void;
   onReset: () => void;
+  onSetDefault: () => void;
+  onOpenFactoryDefaults: () => void;
   theme: AppTheme;
   resetNonce?: number;
 }
 
-type AxisMode = "two_theta" | "d_spacing" | "q";
 type SortKey = "hkl" | "two_theta" | "d_spacing" | "q" | "intensity" | "multiplicity";
 type SortDir = "asc" | "desc";
 
@@ -21,11 +25,14 @@ export const PowderXRDView: React.FC<Props> = ({
   result,
   params,
   onChangeParams,
+  axis,
+  onChangeAxis,
   onReset,
+  onSetDefault,
+  onOpenFactoryDefaults,
   theme,
   resetNonce,
 }) => {
-  const [axis, setAxis] = useState<AxisMode>("two_theta");
   const [hoveredPeak, setHoveredPeak] = useState<PowderPeak | null>(null);
   const [sourceMode, setSourceMode] = useState<string>(() =>
     detectXrdTargetId(params.wavelength)
@@ -65,14 +72,12 @@ export const PowderXRDView: React.FC<Props> = ({
 
   useEffect(() => {
     if (!resetNonce || resetNonce <= 0) return;
-    setAxis("two_theta");
     setSortKey("two_theta");
     setSortDir("asc");
     setPlotPercent(64);
   }, [resetNonce]);
 
   const handleResetAll = () => {
-    setAxis("two_theta");
     setSortKey("two_theta");
     setSortDir("asc");
     setPlotPercent(64);
@@ -293,7 +298,7 @@ export const PowderXRDView: React.FC<Props> = ({
                   key={m}
                   className={`btn ${axis === m ? "primary" : ""}`}
                   style={{ flex: "0 0 auto", padding: "4px 10px" }}
-                  onClick={() => setAxis(m)}
+                  onClick={() => onChangeAxis(m)}
                 >
                   {lbl}
                 </button>
@@ -632,56 +637,44 @@ export const PowderXRDView: React.FC<Props> = ({
         </div>
 
         {params.profile === "pseudo_voigt" && (
-          <div className="field">
-            <label>
-              Mixing η (Lorentzian)
-              <span className="val">{params.eta.toFixed(2)}</span>
-            </label>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={params.eta}
-              onChange={(e) =>
-                onChangeParams({ ...params, eta: parseFloat(e.target.value) })
-              }
-            />
-          </div>
+          <SliderInput
+            label="Mixing η (Lorentzian)"
+            value={params.eta}
+            min={0}
+            max={1}
+            step={0.05}
+            decimals={2}
+            onChange={(v) => onChangeParams({ ...params, eta: v })}
+          />
         )}
 
-        <div className="field">
-          <label>
-            Caglioti W (Broadening)
-            <span className="val">{params.caglioti_w.toFixed(3)}</span>
-          </label>
-          <input
-            type="range"
-            min={0.002}
-            max={0.25}
-            step={0.005}
-            value={params.caglioti_w}
-            onChange={(e) =>
-              onChangeParams({ ...params, caglioti_w: parseFloat(e.target.value) })
-            }
-          />
-        </div>
+        <SliderInput
+          label="Caglioti W (Broadening)"
+          value={params.caglioti_w}
+          min={0.002}
+          max={0.25}
+          step={0.005}
+          decimals={3}
+          onChange={(v) => onChangeParams({ ...params, caglioti_w: v })}
+        />
 
-        <div className="field">
-          <label>
-            March–Dollase Pref. Orient. r
-            <span className="val">{params.march_dollase_r.toFixed(2)}</span>
-          </label>
-          <input
-            type="range"
-            min={0.3}
-            max={2.0}
-            step={0.05}
-            value={params.march_dollase_r}
-            onChange={(e) =>
-              onChangeParams({ ...params, march_dollase_r: parseFloat(e.target.value) })
-            }
-          />
+        <SliderInput
+          label="March–Dollase Pref. Orient. r"
+          value={params.march_dollase_r}
+          min={0.3}
+          max={2.0}
+          step={0.05}
+          decimals={2}
+          onChange={(v) => onChangeParams({ ...params, march_dollase_r: v })}
+        />
+
+        <div className="drawer-footer">
+          <button type="button" className="btn" onClick={onSetDefault}>
+            Set Default
+          </button>
+          <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
+            Factory Defaults
+          </button>
         </div>
       </div>
     </div>

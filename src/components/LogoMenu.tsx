@@ -7,7 +7,6 @@ import {
   Pin,
   RefreshCw,
   RotateCcw,
-  SlidersHorizontal,
 } from "lucide-react";
 import type { ThemeId } from "../types/theme";
 
@@ -15,24 +14,24 @@ interface LogoMenuProps {
   themeId: ThemeId;
   alwaysOnTop: boolean;
   onToggleAlwaysOnTop: () => void;
-  onOpenPreferences: () => void;
   onResetAll: () => void;
   onOpenHelp: () => void;
   onCheckUpdates: () => void;
   onReportIssue: () => void;
   onOpenAbout: () => void;
+  onLogoMouseDown?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 export const LogoMenu: React.FC<LogoMenuProps> = ({
   themeId,
   alwaysOnTop,
   onToggleAlwaysOnTop,
-  onOpenPreferences,
   onResetAll,
   onOpenHelp,
   onCheckUpdates,
   onReportIssue,
   onOpenAbout,
+  onLogoMouseDown,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 58, left: 14 });
@@ -124,6 +123,8 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
       clearShrinkTimer();
       rightPressAtRef.current = performance.now();
       setRightShrunk(true);
+    } else if (e.button === 0) {
+      onLogoMouseDown?.(e);
     }
   };
 
@@ -168,7 +169,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
         aria-label="CrysRust Settings Menu"
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        title="Settings & Menu (Left-click)"
+        title="Settings & Menu (Left-click, or drag to move window)"
       >
         <img
           src={`/logos/${themeId}.png`}
@@ -186,16 +187,6 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
           aria-label="CrysRust Settings"
           style={{ top: menuPos.top, left: menuPos.left }}
         >
-          <button
-            type="button"
-            className="logo-menu-item"
-            role="menuitem"
-            onClick={() => runAction(onOpenPreferences)}
-          >
-            <SlidersHorizontal size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Preferences...</span>
-          </button>
-
           <button
             type="button"
             className="logo-menu-item"

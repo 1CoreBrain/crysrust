@@ -16,12 +16,48 @@ fn cmd_load_sample(id: String) -> Result<CrystalStructure, String> {
     load_sample(&id).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+struct LoadedStructureFile {
+    structure: CrystalStructure,
+    filename: String,
+}
+
 #[tauri::command]
 fn cmd_parse_structure(
     content: String,
     filename: Option<String>,
 ) -> Result<CrystalStructure, String> {
     parse_auto(&content, filename.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cmd_load_structure_from_path(path: String) -> Result<LoadedStructureFile, String> {
+    let file_path = Path::new(&path);
+    let ext = file_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if !matches!(ext.as_str(), "cif" | "mcif" | "cmtx" | "txt") {
+        return Err(format!(
+            "Unsupported file type '.{}'. Please drop a .cif, .mcif, or .cmtx file.",
+            if ext.is_empty() { "(none)" } else { &ext }
+        ));
+    }
+
+    let content = std::fs::read_to_string(file_path)
+        .map_err(|e| format!("Failed to read '{}': {}", file_path.display(), e))?;
+    let filename = file_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("structure.cif")
+        .to_string();
+    let structure = parse_auto(&content, Some(&filename)).map_err(|e| e.to_string())?;
+    Ok(LoadedStructureFile {
+        structure,
+        filename,
+    })
 }
 
 #[tauri::command]
@@ -153,6 +189,7 @@ pub fn run() {
             cmd_list_samples,
             cmd_load_sample,
             cmd_parse_structure,
+            cmd_load_structure_from_path,
             cmd_export_structure,
             cmd_build_scene_3d,
             cmd_simulate_powder_xrd,

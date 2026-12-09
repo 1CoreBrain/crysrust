@@ -32,6 +32,15 @@ export async function parseStructure(
   });
 }
 
+export async function loadStructureFromPath(
+  path: string
+): Promise<{ structure: CrystalStructure; filename: string }> {
+  return invoke<{ structure: CrystalStructure; filename: string }>(
+    "cmd_load_structure_from_path",
+    { path }
+  );
+}
+
 export async function exportStructure(
   structure: CrystalStructure,
   format: "cif" | "cmtx"

@@ -11,15 +11,6 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { LaueParams, PowderXRDParams, Scene3DOptions } from "../types/crystal";
-import {
-  detectXrdTargetId,
-  FACTORY_PREFERENCES,
-  XRD_TARGET_PRESETS,
-  type AppPreferences,
-  type AppTab,
-  type XrdTargetId,
-} from "../types/preferences";
 import type { ThemeId } from "../types/theme";
 
 const REPO_URL = "https://github.com/1CoreBrain/crysrust";
@@ -154,9 +145,12 @@ export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <h3>Files &amp; Logo Menu</h3>
         <div className="help-grid">
           <span className="kbd">.CIF / .MCIF / .CMTX</span>
-          <span>Import crystallographic structures and export CIF or CMTX from the sidebar</span>
+          <span>
+            Import from the sidebar or drag &amp; drop a structure file directly onto the window;
+            export CIF or CMTX from the sidebar
+          </span>
           <span className="kbd">Logo Left-Click</span>
-          <span>Open settings, preferences, Always on Top, resets, Help, Updates, and About</span>
+          <span>Open Always on Top, resets, Help, Updates, and About (or drag to move window)</span>
           <span className="kbd">Logo Right-Click</span>
           <span>Quick shrink tactile feedback without opening the menu</span>
         </div>
@@ -348,255 +342,77 @@ export const UpdateModal: React.FC<{
 };
 
 /* =========================================================================
- * Preferences Modal (Persisted in localStorage across launches)
+ * Factory Defaults Choice Modal
  * ========================================================================= */
 
-export const PreferencesModal: React.FC<{
-  preferences: AppPreferences;
-  currentTab: AppTab;
-  currentXrdParams: PowderXRDParams;
-  currentLaueParams: LaueParams;
-  currentSceneOptions: Scene3DOptions;
-  currentAlwaysOnTop: boolean;
-  onSave: (next: AppPreferences) => void;
+export const FactoryDefaultsModal: React.FC<{
+  sectionLabel: string;
+  onRestoreCurrent: () => void;
+  onRestoreAll: () => void;
   onClose: () => void;
-}> = ({
-  preferences,
-  currentTab,
-  currentXrdParams,
-  currentLaueParams,
-  currentSceneOptions,
-  currentAlwaysOnTop,
-  onSave,
-  onClose,
-}) => {
-  const [draft, setDraft] = useState<AppPreferences>(preferences);
-
-  const handleTargetChange = (targetId: XrdTargetId) => {
-    if (targetId === "custom") {
-      setDraft((prev) => ({ ...prev, xrdTargetId: "custom" }));
-      return;
-    }
-    const preset = XRD_TARGET_PRESETS.find((p) => p.id === targetId);
-    if (!preset) return;
-    setDraft((prev) => ({
-      ...prev,
-      xrdTargetId: preset.id,
-      xrdWavelength: preset.ka1,
-      xrdWavelengthKa2: preset.ka2,
-    }));
-  };
-
-  const handleUseCurrentView = () => {
-    setDraft((prev) => ({
-      ...prev,
-      defaultTab: currentTab,
-      xrdTargetId: detectXrdTargetId(currentXrdParams.wavelength),
-      xrdWavelength: currentXrdParams.wavelength,
-      xrdWavelengthKa2: currentXrdParams.wavelength_ka2 ?? currentXrdParams.wavelength * 1.0025,
-      xrdKa2Ratio: currentXrdParams.ka2_ratio,
-      laueMode: currentLaueParams.mode,
-      sceneShowPolyhedra: currentSceneOptions.show_polyhedra,
-      alwaysOnTop: currentAlwaysOnTop,
-    }));
-  };
-
-  const handleRestoreFactory = () => {
-    setDraft({ ...FACTORY_PREFERENCES });
-  };
-
-  const handleSave = () => {
-    onSave({
-      ...draft,
-      xrdWavelength: Math.max(0.05, Math.min(20, draft.xrdWavelength || 1.540598)),
-      xrdWavelengthKa2: Math.max(0.05, Math.min(20, draft.xrdWavelengthKa2 || 1.544426)),
-      xrdKa2Ratio: Math.max(0, Math.min(1, Number.isFinite(draft.xrdKa2Ratio) ? draft.xrdKa2Ratio : 0.5)),
-      laueStereogramOpacity: Math.max(0.1, Math.min(1.0, draft.laueStereogramOpacity)),
-    });
-    onClose();
-  };
-
+}> = ({ sectionLabel, onRestoreCurrent, onRestoreAll, onClose }) => {
   return (
     <ModalShell
-      title="Preferences"
-      subtitle="Default startup settings saved automatically across app launches"
+      title="Restore Factory Defaults"
+      subtitle="Choose which section defaults and current settings to restore"
       onClose={onClose}
       footer={
-        <div className="modal-footer-split">
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="btn" onClick={handleRestoreFactory}>
-              <RotateCcw size={13} /> Factory Defaults
-            </button>
-            <button type="button" className="btn" onClick={handleUseCurrentView}>
-              Use Current View
-            </button>
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="button" className="btn primary" onClick={handleSave}>
-              Save Defaults
-            </button>
-          </div>
-        </div>
+        <>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn" onClick={onRestoreCurrent}>
+            <RotateCcw size={13} /> Current Section
+          </button>
+          <button type="button" className="btn primary" onClick={onRestoreAll}>
+            <RotateCcw size={13} /> All Sections
+          </button>
+        </>
       }
     >
-      <div className="pref-group">
-        <div className="section-title">Startup &amp; Window</div>
-        <div className="pref-row">
-          <label htmlFor="pref-default-tab">Startup View</label>
-          <select
-            id="pref-default-tab"
-            value={draft.defaultTab}
-            onChange={(e) => setDraft({ ...draft, defaultTab: e.target.value as AppTab })}
-          >
-            <option value="3d">3D Structure</option>
-            <option value="xrd">Powder XRD</option>
-            <option value="laue">Single-Crystal Laue</option>
-          </select>
-        </div>
-        <label className="pref-check">
-          <input
-            type="checkbox"
-            checked={draft.alwaysOnTop}
-            onChange={(e) => setDraft({ ...draft, alwaysOnTop: e.target.checked })}
-          />
-          <span>Keep window Always on Top by default</span>
-        </label>
-      </div>
-
-      <div className="pref-group">
-        <div className="section-title">3D Structure Defaults</div>
-        <label className="pref-check">
-          <input
-            type="checkbox"
-            checked={draft.sceneShowPolyhedra}
-            onChange={(e) => setDraft({ ...draft, sceneShowPolyhedra: e.target.checked })}
-          />
-          <span>Show coordination polyhedra by default</span>
-        </label>
-      </div>
-
-      <div className="pref-group">
-        <div className="section-title">Powder XRD Default Source</div>
-        <div className="pref-row">
-          <label htmlFor="pref-xrd-target">X-Ray Target</label>
-          <select
-            id="pref-xrd-target"
-            value={draft.xrdTargetId}
-            onChange={(e) => handleTargetChange(e.target.value as XrdTargetId)}
-          >
-            {XRD_TARGET_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-            <option value="custom">Custom Wavelength</option>
-          </select>
-        </div>
-        <div className="grid-3">
-          <div className="pref-field">
-            <label htmlFor="pref-xrd-ka1">λ Kα1 (Å)</label>
-            <input
-              id="pref-xrd-ka1"
-              type="number"
-              step="0.0001"
-              min="0.1"
-              max="10"
-              value={draft.xrdWavelength}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                if (!Number.isFinite(v)) return;
-                setDraft({
-                  ...draft,
-                  xrdTargetId: detectXrdTargetId(v),
-                  xrdWavelength: v,
-                });
-              }}
-            />
+      <div className="status-card">
+        <RotateCcw size={18} />
+        <div>
+          <div className="status-title">Restore factory default values?</div>
+          <div className="status-sub">
+            Restore factory defaults for <strong>{sectionLabel}</strong> only, or for{" "}
+            <strong>all sections</strong> (3D Structure, Powder XRD, and Single-Crystal Laue).
           </div>
-          <div className="pref-field">
-            <label htmlFor="pref-xrd-ka2">λ Kα2 (Å)</label>
-            <input
-              id="pref-xrd-ka2"
-              type="number"
-              step="0.0001"
-              min="0.1"
-              max="10"
-              value={draft.xrdWavelengthKa2}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                if (!Number.isFinite(v)) return;
-                setDraft({ ...draft, xrdWavelengthKa2: v });
-              }}
-            />
-          </div>
-          <div className="pref-field">
-            <label htmlFor="pref-xrd-ratio">Kα2/Kα1 Ratio</label>
-            <input
-              id="pref-xrd-ratio"
-              type="number"
-              step="0.05"
-              min="0"
-              max="1"
-              value={draft.xrdKa2Ratio}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value);
-                if (!Number.isFinite(v)) return;
-                setDraft({ ...draft, xrdKa2Ratio: v });
-              }}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="pref-group">
-        <div className="section-title">Single-Crystal Laue Defaults</div>
-        <div className="pref-row">
-          <label htmlFor="pref-laue-mode">Detector Geometry</label>
-          <select
-            id="pref-laue-mode"
-            value={draft.laueMode}
-            onChange={(e) =>
-              setDraft({
-                ...draft,
-                laueMode: e.target.value as AppPreferences["laueMode"],
-              })
-            }
-          >
-            <option value="back_reflection">Back-Reflection</option>
-            <option value="transmission">Transmission</option>
-          </select>
-        </div>
-        <label className="pref-check">
-          <input
-            type="checkbox"
-            checked={draft.laueShowStereogram}
-            onChange={(e) => setDraft({ ...draft, laueShowStereogram: e.target.checked })}
-          />
-          <span>Show Mini Stereogram by default</span>
-        </label>
-        <div className="pref-row">
-          <label htmlFor="pref-stereo-opacity">
-            Stereogram Body Opacity ({Math.round(draft.laueStereogramOpacity * 100)}%)
-          </label>
-          <input
-            id="pref-stereo-opacity"
-            type="range"
-            min="0.10"
-            max="1.00"
-            step="0.02"
-            value={draft.laueStereogramOpacity}
-            onChange={(e) =>
-              setDraft({ ...draft, laueStereogramOpacity: parseFloat(e.target.value) })
-            }
-          />
         </div>
       </div>
     </ModalShell>
   );
 };
+
+/* =========================================================================
+ * Confirmation Notice Modal
+ * ========================================================================= */
+
+export const NoticeModal: React.FC<{
+  title: string;
+  message: string;
+  onClose: () => void;
+}> = ({ title, message, onClose }) => {
+  return (
+    <ModalShell
+      title={title}
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn primary" onClick={onClose}>
+          OK
+        </button>
+      }
+    >
+      <div className="status-card success">
+        <CheckCircle2 size={18} />
+        <div>
+          <div className="status-title">{message}</div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+};
+
 
 /* =========================================================================
  * About CrysRust Modal

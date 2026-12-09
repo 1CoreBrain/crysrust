@@ -5,12 +5,19 @@ import { RotateCcw } from "lucide-react";
 import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
 import type { AppTheme } from "../types/theme";
+import { SliderInput } from "./SliderInput";
 
 interface Props {
   scene: Scene3D | null;
   options: Scene3DOptions;
   onChangeOptions: (next: Scene3DOptions) => void;
+  showCell: boolean;
+  onChangeShowCell: (next: boolean) => void;
+  showBonds: boolean;
+  onChangeShowBonds: (next: boolean) => void;
   onReset: () => void;
+  onSetDefault: () => void;
+  onOpenFactoryDefaults: () => void;
   theme: AppTheme;
   resetNonce?: number;
 }
@@ -486,26 +493,26 @@ export const Structure3DView: React.FC<Props> = ({
   scene,
   options,
   onChangeOptions,
+  showCell,
+  onChangeShowCell,
+  showBonds,
+  onChangeShowBonds,
   onReset,
+  onSetDefault,
+  onOpenFactoryDefaults,
   theme,
   resetNonce,
 }) => {
   const [hoveredAtom, setHoveredAtom] = useState<ExpandedAtom | null>(null);
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
-  const [showCell, setShowCell] = useState(true);
-  const [showBonds, setShowBonds] = useState(true);
   const axisOverlayRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
     if (!resetNonce || resetNonce <= 0) return;
-    setShowCell(true);
-    setShowBonds(true);
     setCameraCmd({ preset: "default", nonce: Date.now() });
   }, [resetNonce]);
 
   const handleResetAll = () => {
-    setShowCell(true);
-    setShowBonds(true);
     setCameraCmd({ preset: "default", nonce: Date.now() });
     onReset();
   };
@@ -681,22 +688,16 @@ export const Structure3DView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="field">
-          <label>
-            Bond Distance Factor
-            <span className="val">{options.bond_factor.toFixed(2)}×</span>
-          </label>
-          <input
-            type="range"
-            min={0.8}
-            max={1.5}
-            step={0.02}
-            value={options.bond_factor}
-            onChange={(e) =>
-              onChangeOptions({ ...options, bond_factor: parseFloat(e.target.value) })
-            }
-          />
-        </div>
+        <SliderInput
+          label="Bond Distance Factor"
+          value={options.bond_factor}
+          min={0.8}
+          max={1.5}
+          step={0.02}
+          decimals={2}
+          suffix="×"
+          onChange={(v) => onChangeOptions({ ...options, bond_factor: v })}
+        />
 
         <div className="field">
           <label>
@@ -704,7 +705,7 @@ export const Structure3DView: React.FC<Props> = ({
             <input
               type="checkbox"
               checked={showCell}
-              onChange={(e) => setShowCell(e.target.checked)}
+              onChange={(e) => onChangeShowCell(e.target.checked)}
             />
           </label>
           <label>
@@ -712,7 +713,7 @@ export const Structure3DView: React.FC<Props> = ({
             <input
               type="checkbox"
               checked={showBonds}
-              onChange={(e) => setShowBonds(e.target.checked)}
+              onChange={(e) => onChangeShowBonds(e.target.checked)}
             />
           </label>
           <label>
@@ -725,6 +726,15 @@ export const Structure3DView: React.FC<Props> = ({
               }
             />
           </label>
+        </div>
+
+        <div className="drawer-footer">
+          <button type="button" className="btn" onClick={onSetDefault}>
+            Set Default
+          </button>
+          <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
+            Factory Defaults
+          </button>
         </div>
       </div>
     </div>

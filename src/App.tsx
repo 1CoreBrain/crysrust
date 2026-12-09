@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Box, Download, Minus, Sparkles, Square, Upload, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -8,6 +8,7 @@ import {
   isTauriRuntime,
   listSamples,
   loadSample,
+  loadStructureFromPath,
   openExternalUrl,
   parseStructure,
   setWindowIcon,
@@ -16,8 +17,9 @@ import {
 } from "./api/client";
 import {
   AboutModal,
+  FactoryDefaultsModal,
   HelpModal,
-  PreferencesModal,
+  NoticeModal,
   UpdateModal,
 } from "./components/AppModals";
 import { LaueView } from "./components/LaueView";
@@ -35,19 +37,32 @@ import type {
   Scene3DOptions,
 } from "./types/crystal";
 import {
+  buildDefaultLaueDetectorSettings,
   buildDefaultLaueParams,
   buildDefaultSceneOptions,
   buildDefaultXrdParams,
+  FACTORY_LAUE,
+  FACTORY_POWDER_XRD,
+  FACTORY_STRUCTURE_3D,
   loadPreferences,
   savePreferences,
+  SECTION_LABELS,
   type AppPreferences,
   type AppTab,
+  type AxisMode,
+  type LaueDetectorDisplaySettings,
 } from "./types/preferences";
 import { THEME_LIST, THEMES, type ThemeId } from "./types/theme";
 
-type ActiveModal = "help" | "update" | "preferences" | "about" | null;
+type ActiveModal = "help" | "update" | "about" | "factory-defaults" | null;
+
+interface NoticeState {
+  title: string;
+  message: string;
+}
 
 const ISSUES_URL = "https://github.com/1CoreBrain/crysrust/issues";
+const DRAG_THRESHOLD_PX = 5;
 
 export default function App() {
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
@@ -92,28 +107,96 @@ export default function App() {
   >({});
   const [activeSampleId, setActiveSampleId] = useState<string>("silicon");
   const [structure, setStructure] = useState<CrystalStructure | null>(null);
-  const [activeTab, setActiveTab] = useState<AppTab>(() => preferences.defaultTab);
+  const [activeTab, setActiveTab] = useState<AppTab>("3d");
   const [error, setError] = useState<string | null>(null);
 
+  // 3D Structure state (initialized from saved defaults)
   const [sceneOptions, setSceneOptions] = useState<Scene3DOptions>(() =>
     buildDefaultSceneOptions(preferences)
   );
+  const [showCell, setShowCell] = useState<boolean>(() => preferences.structure3d.showCell);
+  const [showBonds, setShowBonds] = useState<boolean>(() => preferences.structure3d.showBonds);
   const [scene3d, setScene3d] = useState<Scene3D | null>(null);
 
+  // Powder XRD state (initialized from saved defaults)
   const [xrdParams, setXrdParams] = useState<PowderXRDParams>(() =>
     buildDefaultXrdParams(preferences)
   );
+  const [xrdAxis, setXrdAxis] = useState<AxisMode>(() => preferences.powderXrd.axis);
   const [xrdResult, setXrdResult] = useState<PowderXRDResult | null>(null);
 
+  // Single-Crystal Laue state (initialized from saved defaults)
   const [laueParams, setLaueParams] = useState<LaueParams>(() =>
     buildDefaultLaueParams(preferences)
+  );
+  const [laueDetectorDisplay, setLaueDetectorDisplay] = useState<LaueDetectorDisplaySettings>(() =>
+    buildDefaultLaueDetectorSettings(preferences)
+  );
+  const [laueShowLabels, setLaueShowLabels] = useState<boolean>(() => preferences.laue.showLabels);
+  const [laueShowStereogram, setLaueShowStereogram] = useState<boolean>(
+    () => preferences.laue.showStereogram
   );
   const [laueResult, setLaueResult] = useState<LaueResult | null>(null);
 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
   const [resetNonce, setResetNonce] = useState<number>(0);
+  const [isFileDragOver, setIsFileDragOver] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const htmlDragCounterRef = useRef<number>(0);
+
+  const registerImportedStructure = useCallback((st: CrystalStructure, filename: string) => {
+    const importId = `imported-${Date.now()}-${filename}`;
+    const newEntry: SampleInfo = {
+      id: importId,
+      name: st.title || filename,
+      format: st.source_format || "cif",
+      description: `Imported: ${filename} (${st.space_group || "P 1"})`,
+    };
+    setImportedStructures((prev) => ({ ...prev, [importId]: st }));
+    setSamples((prev) => [newEntry, ...prev]);
+    setActiveSampleId(importId);
+    setStructure(st);
+    setError(null);
+  }, []);
+
+  // Native Tauri drag-and-drop for .cif / .mcif / .cmtx files
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+
+    getCurrentWindow()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") {
+          setIsFileDragOver(true);
+        } else if (payload.type === "leave") {
+          setIsFileDragOver(false);
+        } else if (payload.type === "drop") {
+          setIsFileDragOver(false);
+          const firstPath = payload.paths?.[0];
+          if (firstPath) {
+            loadStructureFromPath(firstPath)
+              .then(({ structure: st, filename }) => {
+                registerImportedStructure(st, filename);
+              })
+              .catch((err) => setError(String(err)));
+          }
+        }
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [registerImportedStructure]);
 
   // Load sample catalog and default Silicon structure on boot
   useEffect(() => {
@@ -183,22 +266,61 @@ export default function App() {
     try {
       const text = await file.text();
       const st = await parseStructure(text, file.name);
-      const importId = `imported-${Date.now()}-${file.name}`;
-      const newEntry: SampleInfo = {
-        id: importId,
-        name: st.title || file.name,
-        format: st.source_format || "cif",
-        description: `Imported: ${file.name} (${st.space_group || "P 1"})`,
-      };
-      setImportedStructures((prev) => ({ ...prev, [importId]: st }));
-      setSamples((prev) => [newEntry, ...prev]);
-      setActiveSampleId(importId);
-      setStructure(st);
-      setError(null);
+      registerImportedStructure(st, file.name);
     } catch (err) {
       setError(String(err));
     } finally {
       e.target.value = "";
+    }
+  };
+
+  // HTML5 drag-and-drop fallback for browser dev mode (non-Tauri)
+  const handleHtmlDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isTauriRuntime()) return;
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      htmlDragCounterRef.current += 1;
+      setIsFileDragOver(true);
+    }
+  };
+
+  const handleHtmlDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isTauriRuntime()) return;
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const handleHtmlDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (isTauriRuntime()) return;
+    if (e.dataTransfer.types.includes("Files")) {
+      e.preventDefault();
+      htmlDragCounterRef.current = Math.max(0, htmlDragCounterRef.current - 1);
+      if (htmlDragCounterRef.current === 0) {
+        setIsFileDragOver(false);
+      }
+    }
+  };
+
+  const handleHtmlDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    if (isTauriRuntime()) return;
+    e.preventDefault();
+    htmlDragCounterRef.current = 0;
+    setIsFileDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!["cif", "mcif", "cmtx", "txt"].includes(ext)) {
+      setError(`Unsupported file type '.${ext}'. Please drop a .cif, .mcif, or .cmtx file.`);
+      return;
+    }
+    try {
+      const text = await file.text();
+      const st = await parseStructure(text, file.name);
+      registerImportedStructure(st, file.name);
+    } catch (err) {
+      setError(String(err));
     }
   };
 
@@ -227,47 +349,257 @@ export default function App() {
     });
   };
 
-  const handleSavePreferences = (next: AppPreferences) => {
-    savePreferences(next);
-    setPreferences(next);
-    setSceneOptions((prev) => ({ ...prev, show_polyhedra: next.sceneShowPolyhedra }));
-    setXrdParams((prev) => ({
-      ...prev,
-      wavelength: next.xrdWavelength,
-      wavelength_ka2: next.xrdKa2Ratio > 0 ? next.xrdWavelengthKa2 : null,
-      ka2_ratio: next.xrdKa2Ratio,
-    }));
-    setLaueParams((prev) => ({ ...prev, mode: next.laueMode }));
+  const applySectionFromPrefs = (prefs: AppPreferences, tab: AppTab) => {
+    if (tab === "3d") {
+      setSceneOptions(buildDefaultSceneOptions(prefs));
+      setShowCell(prefs.structure3d.showCell);
+      setShowBonds(prefs.structure3d.showBonds);
+    } else if (tab === "xrd") {
+      setXrdParams(buildDefaultXrdParams(prefs));
+      setXrdAxis(prefs.powderXrd.axis);
+    } else if (tab === "laue") {
+      setLaueParams(buildDefaultLaueParams(prefs));
+      setLaueDetectorDisplay(buildDefaultLaueDetectorSettings(prefs));
+      setLaueShowLabels(prefs.laue.showLabels);
+      setLaueShowStereogram(prefs.laue.showStereogram);
+    }
   };
 
   const handleResetAll = () => {
-    setSceneOptions(buildDefaultSceneOptions(preferences));
-    setXrdParams(buildDefaultXrdParams(preferences));
-    setLaueParams(buildDefaultLaueParams(preferences));
+    applySectionFromPrefs(preferences, "3d");
+    applySectionFromPrefs(preferences, "xrd");
+    applySectionFromPrefs(preferences, "laue");
     setResetNonce((n) => n + 1);
+  };
+
+  const handleSetCurrentDefault = () => {
+    let next: AppPreferences;
+    if (activeTab === "3d") {
+      next = {
+        ...preferences,
+        structure3d: {
+          supercell: [...sceneOptions.supercell],
+          bond_factor: sceneOptions.bond_factor,
+          show_polyhedra: sceneOptions.show_polyhedra,
+          showCell,
+          showBonds,
+        },
+      };
+    } else if (activeTab === "xrd") {
+      next = {
+        ...preferences,
+        powderXrd: {
+          wavelength: xrdParams.wavelength,
+          wavelength_ka2: xrdParams.wavelength_ka2,
+          ka2_ratio: xrdParams.ka2_ratio,
+          two_theta_min: xrdParams.two_theta_min,
+          two_theta_max: xrdParams.two_theta_max,
+          step: xrdParams.step,
+          profile: xrdParams.profile,
+          eta: xrdParams.eta,
+          caglioti_u: xrdParams.caglioti_u,
+          caglioti_v: xrdParams.caglioti_v,
+          caglioti_w: xrdParams.caglioti_w,
+          march_dollase_r: xrdParams.march_dollase_r,
+          march_dollase_hkl: [...xrdParams.march_dollase_hkl],
+          monochromator_angle: xrdParams.monochromator_angle,
+          axis: xrdAxis,
+        },
+      };
+    } else {
+      next = {
+        ...preferences,
+        laue: {
+          mode: laueParams.mode,
+          lambda_min: laueParams.lambda_min,
+          lambda_max: laueParams.lambda_max,
+          d_min: laueParams.d_min,
+          detector_distance_mm: laueParams.detector_distance_mm,
+          detector_width_mm: laueParams.detector_width_mm,
+          detector_height_mm: laueParams.detector_height_mm,
+          zone_axis: [...laueParams.zone_axis],
+          tilt_x_deg: laueParams.tilt_x_deg,
+          tilt_y_deg: laueParams.tilt_y_deg,
+          spin_z_deg: laueParams.spin_z_deg,
+          max_hkl: laueParams.max_hkl,
+          polarized: laueParams.polarized,
+          zone_axis_reciprocal: laueParams.zone_axis_reciprocal,
+          spotSize: laueDetectorDisplay.spotSize,
+          saturation: laueDetectorDisplay.saturation,
+          gamma: laueDetectorDisplay.gamma,
+          show000: laueDetectorDisplay.show000,
+          intensity000: laueDetectorDisplay.intensity000,
+          showLabels: laueShowLabels,
+          showStereogram: laueShowStereogram,
+          stereogramOpacity: preferences.laue.stereogramOpacity,
+        },
+      };
+    }
+
+    savePreferences(next);
+    setPreferences(next);
+    setNotice({
+      title: "Default Values Set",
+      message: `The default values for ${SECTION_LABELS[activeTab]} have been set.`,
+    });
+  };
+
+  const handleRestoreFactoryCurrent = () => {
+    let next: AppPreferences;
+    if (activeTab === "3d") {
+      next = {
+        ...preferences,
+        structure3d: {
+          ...FACTORY_STRUCTURE_3D,
+          supercell: [...FACTORY_STRUCTURE_3D.supercell],
+        },
+      };
+    } else if (activeTab === "xrd") {
+      next = {
+        ...preferences,
+        powderXrd: {
+          ...FACTORY_POWDER_XRD,
+          march_dollase_hkl: [...FACTORY_POWDER_XRD.march_dollase_hkl],
+        },
+      };
+    } else {
+      next = {
+        ...preferences,
+        laue: {
+          ...FACTORY_LAUE,
+          zone_axis: [...FACTORY_LAUE.zone_axis],
+        },
+      };
+    }
+
+    savePreferences(next);
+    setPreferences(next);
+    applySectionFromPrefs(next, activeTab);
+    setActiveModal(null);
+    setNotice({
+      title: "Factory Defaults Restored",
+      message: `${SECTION_LABELS[activeTab]} has been set to factory default values.`,
+    });
+  };
+
+  const handleRestoreFactoryAll = () => {
+    const next: AppPreferences = {
+      alwaysOnTop: preferences.alwaysOnTop,
+      structure3d: {
+        ...FACTORY_STRUCTURE_3D,
+        supercell: [...FACTORY_STRUCTURE_3D.supercell],
+      },
+      powderXrd: {
+        ...FACTORY_POWDER_XRD,
+        march_dollase_hkl: [...FACTORY_POWDER_XRD.march_dollase_hkl],
+      },
+      laue: {
+        ...FACTORY_LAUE,
+        zone_axis: [...FACTORY_LAUE.zone_axis],
+      },
+    };
+
+    savePreferences(next);
+    setPreferences(next);
+    applySectionFromPrefs(next, "3d");
+    applySectionFromPrefs(next, "xrd");
+    applySectionFromPrefs(next, "laue");
+    setResetNonce((n) => n + 1);
+    setActiveModal(null);
+    setNotice({
+      title: "Factory Defaults Restored",
+      message: "All sections have been set to factory default values.",
+    });
   };
 
   const handleOpenUrl = (url: string) => {
     openExternalUrl(url).catch((err) => setError(String(err)));
   };
 
+  // Drag window from anywhere in the top bar or brand header:
+  // - Empty areas drag immediately on left mouse down.
+  // - Tabs, theme pills, and the logo button trigger their normal click if released
+  //   within DRAG_THRESHOLD_PX, or drag the window if held and moved past the threshold.
+  const handleTitlebarMouseDown = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0 || !isTauriRuntime()) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest(".win-btn")) return;
+
+    const interactiveBtn = target.closest(".tab-btn, .theme-pill, .brand-logo-btn");
+    if (!interactiveBtn) {
+      getCurrentWindow().startDragging().catch(() => {});
+      return;
+    }
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if ((moveEvent.buttons & 1) === 0) {
+        cleanup();
+        return;
+      }
+      if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) >= DRAG_THRESHOLD_PX) {
+        cleanup();
+        // Suppress the trailing click if the platform emits one after native drag
+        const suppressClick = (clickEvent: MouseEvent) => {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+        };
+        window.addEventListener("click", suppressClick, true);
+        window.setTimeout(() => {
+          window.removeEventListener("click", suppressClick, true);
+        }, 400);
+        getCurrentWindow().startDragging().catch(() => {});
+      }
+    };
+
+    const onMouseUp = () => {
+      cleanup();
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  }, []);
+
+  const handleTitlebarDoubleClick = useCallback((e: React.MouseEvent) => {
+    if (isTauriRuntime() && !(e.target as HTMLElement).closest("button")) {
+      getCurrentWindow().toggleMaximize().catch(() => {});
+    }
+  }, []);
+
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onDragEnter={handleHtmlDragEnter}
+      onDragOver={handleHtmlDragOver}
+      onDragLeave={handleHtmlDragLeave}
+      onDrop={handleHtmlDrop}
+    >
       {/* Left Sidebar */}
       <aside className="sidebar">
-        <div className="brand">
+        <div
+          className="brand"
+          onMouseDown={handleTitlebarMouseDown}
+          onDoubleClick={handleTitlebarDoubleClick}
+        >
           <LogoMenu
             themeId={themeId}
             alwaysOnTop={preferences.alwaysOnTop}
             onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
-            onOpenPreferences={() => setActiveModal("preferences")}
             onResetAll={handleResetAll}
             onOpenHelp={() => setActiveModal("help")}
             onCheckUpdates={() => setActiveModal("update")}
             onReportIssue={() => handleOpenUrl(ISSUES_URL)}
             onOpenAbout={() => setActiveModal("about")}
           />
-          <div className="brand-text" data-tauri-drag-region>
+          <div className="brand-text">
             <h1>CrysRust</h1>
             <p>Crystallography &amp; Diffraction Studio</p>
           </div>
@@ -360,15 +692,8 @@ export default function App() {
       <main className="main-area">
         <header
           className="topbar"
-          data-tauri-drag-region
-          onDoubleClick={(e) => {
-            if (
-              isTauriRuntime() &&
-              !(e.target as HTMLElement).closest("button")
-            ) {
-              getCurrentWindow().toggleMaximize().catch(() => {});
-            }
-          }}
+          onMouseDown={handleTitlebarMouseDown}
+          onDoubleClick={handleTitlebarDoubleClick}
         >
           <div className="tabs">
             <button
@@ -441,7 +766,13 @@ export default function App() {
             scene={scene3d}
             options={sceneOptions}
             onChangeOptions={setSceneOptions}
-            onReset={() => setSceneOptions(buildDefaultSceneOptions(preferences))}
+            showCell={showCell}
+            onChangeShowCell={setShowCell}
+            showBonds={showBonds}
+            onChangeShowBonds={setShowBonds}
+            onReset={() => applySectionFromPrefs(preferences, "3d")}
+            onSetDefault={handleSetCurrentDefault}
+            onOpenFactoryDefaults={() => setActiveModal("factory-defaults")}
             theme={activeTheme}
             resetNonce={resetNonce}
           />
@@ -451,7 +782,11 @@ export default function App() {
             result={xrdResult}
             params={xrdParams}
             onChangeParams={setXrdParams}
-            onReset={() => setXrdParams(buildDefaultXrdParams(preferences))}
+            axis={xrdAxis}
+            onChangeAxis={setXrdAxis}
+            onReset={() => applySectionFromPrefs(preferences, "xrd")}
+            onSetDefault={handleSetCurrentDefault}
+            onOpenFactoryDefaults={() => setActiveModal("factory-defaults")}
             theme={activeTheme}
             resetNonce={resetNonce}
           />
@@ -461,14 +796,30 @@ export default function App() {
             result={laueResult}
             params={laueParams}
             onChangeParams={setLaueParams}
-            onReset={() => setLaueParams(buildDefaultLaueParams(preferences))}
+            detectorDisplay={laueDetectorDisplay}
+            onChangeDetectorDisplay={setLaueDetectorDisplay}
+            showLabels={laueShowLabels}
+            onChangeShowLabels={setLaueShowLabels}
+            showStereogram={laueShowStereogram}
+            onChangeShowStereogram={setLaueShowStereogram}
+            stereogramOpacity={preferences.laue.stereogramOpacity}
+            onReset={() => applySectionFromPrefs(preferences, "laue")}
+            onSetDefault={handleSetCurrentDefault}
+            onOpenFactoryDefaults={() => setActiveModal("factory-defaults")}
             theme={activeTheme}
-            defaultShowStereogram={preferences.laueShowStereogram}
-            stereogramOpacity={preferences.laueStereogramOpacity}
-            resetNonce={resetNonce}
           />
         )}
       </main>
+
+      {isFileDragOver && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <Upload size={28} />
+            <div className="drop-overlay-title">Drop .CIF or .CMTX file to load</div>
+            <div className="drop-overlay-sub">Release to import into CrysRust</div>
+          </div>
+        </div>
+      )}
 
       {activeModal === "help" && <HelpModal onClose={() => setActiveModal(null)} />}
       {activeModal === "update" && (
@@ -478,15 +829,11 @@ export default function App() {
           onOpenUrl={handleOpenUrl}
         />
       )}
-      {activeModal === "preferences" && (
-        <PreferencesModal
-          preferences={preferences}
-          currentTab={activeTab}
-          currentXrdParams={xrdParams}
-          currentLaueParams={laueParams}
-          currentSceneOptions={sceneOptions}
-          currentAlwaysOnTop={preferences.alwaysOnTop}
-          onSave={handleSavePreferences}
+      {activeModal === "factory-defaults" && (
+        <FactoryDefaultsModal
+          sectionLabel={SECTION_LABELS[activeTab]}
+          onRestoreCurrent={handleRestoreFactoryCurrent}
+          onRestoreAll={handleRestoreFactoryAll}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -496,6 +843,13 @@ export default function App() {
           version={appVersion}
           onClose={() => setActiveModal(null)}
           onOpenUrl={handleOpenUrl}
+        />
+      )}
+      {notice && (
+        <NoticeModal
+          title={notice.title}
+          message={notice.message}
+          onClose={() => setNotice(null)}
         />
       )}
     </div>

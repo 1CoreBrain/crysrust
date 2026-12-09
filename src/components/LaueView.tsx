@@ -2,34 +2,26 @@ import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight, Compass, RotateCcw, X } from "lucide-react";
 import * as THREE from "three";
 import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../types/crystal";
+import type { LaueDetectorDisplaySettings } from "../types/preferences";
 import type { AppTheme } from "../types/theme";
+import { SliderInput } from "./SliderInput";
 
 interface Props {
   result: LaueResult | null;
   params: LaueParams;
   onChangeParams: (next: LaueParams) => void;
-  onReset: () => void;
-  theme: AppTheme;
-  defaultShowStereogram?: boolean;
+  detectorDisplay: LaueDetectorDisplaySettings;
+  onChangeDetectorDisplay: (next: LaueDetectorDisplaySettings) => void;
+  showLabels: boolean;
+  onChangeShowLabels: (next: boolean) => void;
+  showStereogram: boolean;
+  onChangeShowStereogram: (next: boolean) => void;
   stereogramOpacity?: number;
-  resetNonce?: number;
+  onReset: () => void;
+  onSetDefault: () => void;
+  onOpenFactoryDefaults: () => void;
+  theme: AppTheme;
 }
-
-interface DetectorDisplaySettings {
-  spotSize: number; // multiplier 0.4 .. 2.5
-  saturation: number; // 5 .. 100
-  gamma: number; // 0.3 .. 4.0
-  show000: boolean;
-  intensity000: number; // % (e.g., 400)
-}
-
-const DEFAULT_DETECTOR_SETTINGS: DetectorDisplaySettings = {
-  spotSize: 1.0,
-  saturation: 100,
-  gamma: 2.0,
-  show000: false,
-  intensity000: 400,
-};
 
 function wavelengthToColor(lambda: number, lMin: number, lMax: number, isLight: boolean): string {
   const t = Math.max(0, Math.min(1, (lambda - lMin) / Math.max(lMax - lMin, 1e-4)));
@@ -253,18 +245,21 @@ export const LaueView: React.FC<Props> = ({
   result,
   params,
   onChangeParams,
-  onReset,
-  theme,
-  defaultShowStereogram,
+  detectorDisplay,
+  onChangeDetectorDisplay,
+  showLabels,
+  onChangeShowLabels,
+  showStereogram,
+  onChangeShowStereogram,
   stereogramOpacity,
-  resetNonce,
+  onReset,
+  onSetDefault,
+  onOpenFactoryDefaults,
+  theme,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
-  const [showLabels, setShowLabels] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
-  const [showStereogram, setShowStereogram] = useState(() => defaultShowStereogram ?? true);
-  const prevDefaultStereoRef = useRef(defaultShowStereogram);
   const [viewportTick, setViewportTick] = useState(0);
 
   // At-most-one accordion: at most one section open at any time (all can be closed)
@@ -273,9 +268,6 @@ export const LaueView: React.FC<Props> = ({
   >("direction");
   const toggleSection = (sec: "direction" | "instrument" | "detector") =>
     setOpenSection((prev) => (prev === sec ? null : sec));
-  const [detectorDisplay, setDetectorDisplay] = useState<DetectorDisplaySettings>(
-    DEFAULT_DETECTOR_SETTINGS
-  );
 
   const dragRef = useRef<{
     active: boolean;
@@ -293,24 +285,7 @@ export const LaueView: React.FC<Props> = ({
   paramsRef.current = params;
   const rafRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (prevDefaultStereoRef.current !== defaultShowStereogram) {
-      prevDefaultStereoRef.current = defaultShowStereogram;
-      setShowStereogram(defaultShowStereogram ?? true);
-    }
-  }, [defaultShowStereogram]);
-
-  useEffect(() => {
-    if (!resetNonce || resetNonce <= 0) return;
-    setShowLabels(true);
-    setShowStereogram(defaultShowStereogram ?? true);
-    setDetectorDisplay(DEFAULT_DETECTOR_SETTINGS);
-  }, [resetNonce, defaultShowStereogram]);
-
   const handleResetAll = () => {
-    setShowLabels(true);
-    setShowStereogram(defaultShowStereogram ?? true);
-    setDetectorDisplay(DEFAULT_DETECTOR_SETTINGS);
     onReset();
   };
 
@@ -648,7 +623,7 @@ export const LaueView: React.FC<Props> = ({
             theme={theme}
             bodyOpacity={stereogramOpacity ?? 0.36}
             onMouseDown={handleStereogramMouseDown}
-            onClose={() => setShowStereogram(false)}
+            onClose={() => onChangeShowStereogram(false)}
           />
         ) : (
           <button
@@ -661,7 +636,7 @@ export const LaueView: React.FC<Props> = ({
               padding: "5px 9px",
               fontSize: 11.5,
             }}
-            onClick={() => setShowStereogram(true)}
+            onClick={() => onChangeShowStereogram(true)}
             title="Show Mini Stereogram"
           >
             <Compass size={13} /> Stereogram
@@ -809,47 +784,38 @@ export const LaueView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="field">
-                <label>
-                  Tilt X <span className="val">{params.tilt_x_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={0.5}
-                  value={params.tilt_x_deg}
-                  onChange={(e) => updateEulerSlider({ tilt_x_deg: parseFloat(e.target.value) })}
-                />
-              </div>
+              <SliderInput
+                label="Tilt X"
+                value={params.tilt_x_deg}
+                min={-180}
+                max={180}
+                step={0.5}
+                decimals={1}
+                suffix="°"
+                onChange={(v) => updateEulerSlider({ tilt_x_deg: v })}
+              />
 
-              <div className="field">
-                <label>
-                  Tilt Y <span className="val">{params.tilt_y_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={0.5}
-                  value={params.tilt_y_deg}
-                  onChange={(e) => updateEulerSlider({ tilt_y_deg: parseFloat(e.target.value) })}
-                />
-              </div>
+              <SliderInput
+                label="Tilt Y"
+                value={params.tilt_y_deg}
+                min={-180}
+                max={180}
+                step={0.5}
+                decimals={1}
+                suffix="°"
+                onChange={(v) => updateEulerSlider({ tilt_y_deg: v })}
+              />
 
-              <div className="field">
-                <label>
-                  Spin Z <span className="val">{params.spin_z_deg.toFixed(1)}°</span>
-                </label>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={1}
-                  value={params.spin_z_deg}
-                  onChange={(e) => updateEulerSlider({ spin_z_deg: parseFloat(e.target.value) })}
-                />
-              </div>
+              <SliderInput
+                label="Spin Z"
+                value={params.spin_z_deg}
+                min={-180}
+                max={180}
+                step={1}
+                decimals={1}
+                suffix="°"
+                onChange={(v) => updateEulerSlider({ spin_z_deg: v })}
+              />
             </div>
           </div>
         </div>
@@ -945,27 +911,22 @@ export const LaueView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="field">
-                <label>
-                  Cam Length
-                  <span className="val">
-                    {params.detector_distance_mm} mm ({(params.detector_distance_mm / 1000).toFixed(3)} m)
-                  </span>
-                </label>
-                <input
-                  type="range"
-                  min={15}
-                  max={100}
-                  step={1}
-                  value={params.detector_distance_mm}
-                  onChange={(e) =>
-                    onChangeParams({
-                      ...params,
-                      detector_distance_mm: parseFloat(e.target.value),
-                    })
-                  }
-                />
-              </div>
+              <SliderInput
+                label="Cam Length"
+                value={params.detector_distance_mm}
+                min={15}
+                max={100}
+                step={1}
+                decimals={0}
+                suffix="mm"
+                extraHint={`(${(params.detector_distance_mm / 1000).toFixed(3)} m)`}
+                onChange={(v) =>
+                  onChangeParams({
+                    ...params,
+                    detector_distance_mm: v,
+                  })
+                }
+              />
             </div>
           </div>
         </div>
@@ -984,65 +945,51 @@ export const LaueView: React.FC<Props> = ({
 
           <div className={`accordion-body ${openSection === "detector" ? "open" : ""}`}>
             <div className="accordion-inner">
-              <div className="field">
-                <label>
-                  Spot Size
-                  <span className="val">{detectorDisplay.spotSize.toFixed(2)}×</span>
-                </label>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={2.5}
-                  step={0.05}
-                  value={detectorDisplay.spotSize}
-                  onChange={(e) =>
-                    setDetectorDisplay({
-                      ...detectorDisplay,
-                      spotSize: parseFloat(e.target.value),
-                    })
-                  }
-                />
-              </div>
+              <SliderInput
+                label="Spot Size"
+                value={detectorDisplay.spotSize}
+                min={0.4}
+                max={2.5}
+                step={0.05}
+                decimals={2}
+                suffix="×"
+                onChange={(v) =>
+                  onChangeDetectorDisplay({
+                    ...detectorDisplay,
+                    spotSize: v,
+                  })
+                }
+              />
 
-              <div className="field">
-                <label>
-                  Saturation
-                  <span className="val">{detectorDisplay.saturation.toFixed(0)}</span>
-                </label>
-                <input
-                  type="range"
-                  min={5}
-                  max={100}
-                  step={1}
-                  value={detectorDisplay.saturation}
-                  onChange={(e) =>
-                    setDetectorDisplay({
-                      ...detectorDisplay,
-                      saturation: parseFloat(e.target.value),
-                    })
-                  }
-                />
-              </div>
+              <SliderInput
+                label="Saturation"
+                value={detectorDisplay.saturation}
+                min={5}
+                max={100}
+                step={1}
+                decimals={0}
+                onChange={(v) =>
+                  onChangeDetectorDisplay({
+                    ...detectorDisplay,
+                    saturation: v,
+                  })
+                }
+              />
 
-              <div className="field">
-                <label>
-                  Gamma
-                  <span className="val">{detectorDisplay.gamma.toFixed(2)}</span>
-                </label>
-                <input
-                  type="range"
-                  min={0.3}
-                  max={4.0}
-                  step={0.1}
-                  value={detectorDisplay.gamma}
-                  onChange={(e) =>
-                    setDetectorDisplay({
-                      ...detectorDisplay,
-                      gamma: parseFloat(e.target.value),
-                    })
-                  }
-                />
-              </div>
+              <SliderInput
+                label="Gamma"
+                value={detectorDisplay.gamma}
+                min={0.3}
+                max={4.0}
+                step={0.1}
+                decimals={2}
+                onChange={(v) =>
+                  onChangeDetectorDisplay({
+                    ...detectorDisplay,
+                    gamma: v,
+                  })
+                }
+              />
 
               <div className="field">
                 <label>
@@ -1051,7 +998,7 @@ export const LaueView: React.FC<Props> = ({
                     type="checkbox"
                     checked={detectorDisplay.show000}
                     onChange={(e) =>
-                      setDetectorDisplay({
+                      onChangeDetectorDisplay({
                         ...detectorDisplay,
                         show000: e.target.checked,
                       })
@@ -1068,7 +1015,7 @@ export const LaueView: React.FC<Props> = ({
                       step={25}
                       value={detectorDisplay.intensity000}
                       onChange={(e) =>
-                        setDetectorDisplay({
+                        onChangeDetectorDisplay({
                           ...detectorDisplay,
                           intensity000: Math.max(20, parseFloat(e.target.value) || 400),
                         })
@@ -1084,12 +1031,21 @@ export const LaueView: React.FC<Props> = ({
                   <input
                     type="checkbox"
                     checked={showLabels}
-                    onChange={(e) => setShowLabels(e.target.checked)}
+                    onChange={(e) => onChangeShowLabels(e.target.checked)}
                   />
                 </label>
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="drawer-footer">
+          <button type="button" className="btn" onClick={onSetDefault}>
+            Set Default
+          </button>
+          <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
+            Factory Defaults
+          </button>
         </div>
       </div>
     </div>
