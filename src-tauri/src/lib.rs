@@ -179,7 +179,7 @@ pub fn run() {
                     builder = builder.data_directory(dir);
                 }
                 let win = builder.build()?;
-                if let Ok(img) = tauri::image::Image::from_bytes(LOGO_OBSIDIAN) {
+                if let Ok(img) = tauri::image::Image::from_bytes(LOGO_ALABASTER) {
                     let _ = win.set_icon(img);
                 }
             }
