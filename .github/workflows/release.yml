@@ -108,6 +108,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
           tagName: v__VERSION__
           releaseName: "CrysRust v__VERSION__"
@@ -130,18 +131,92 @@ jobs:
             > - **macOS:** Drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal if Gatekeeper reports it is damaged or from an unidentified developer.
             > - **Windows:** In Microsoft Edge, click `...` → **Keep** → **Show more** → **Keep anyway**; if SmartScreen appears on launch, click **More info** → **Run anyway**.
 
-            ### What's New in v__VERSION__
-            - **Interactive Logo Settings Menu:** Hover over the top-left logo to enlarge it, right-click for tactile shrink feedback, and left-click to open the settings dropdown.
-            - **Persistent Preferences:** Save default startup view, Powder XRD target/wavelength (`Cu` / `Mo` / `Co` / `Cr` / Custom), Laue detector mode, Mini Stereogram visibility & body opacity, 3D polyhedra visibility, and Always on Top across restarts.
-            - **Always on Top & Global Reset:** Pin CrysRust above other lab software windows or reset all views and parameters to your saved defaults in one click.
-            - **Built-in Help, Updates & About:** Offline controls guide, on-demand GitHub Releases update checker, quick issue reporting, and version/license info.
-
             ### Core Highlights
             - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
             - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
             - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
             - **Single-Crystal Laue Simulator** with full-frame Back-Reflection & Transmission detectors, 1:1 cursor-tracking 3D quaternion drag, draggable semi-transparent Mini Stereogram, and `a/b/c/a*/b*/c*` zone axes
             - **3 Built-in Themes** (Nordic Light, Obsidian, Alabaster) with matching Matte Gouache icons
+            - **In-App Auto-Updater** with dual Aliyun OSS + GitHub Releases endpoints
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+  mirror-to-aliyun-oss:
+    needs: publish-tauri
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install oss2 SDK
+        run: pip install --quiet oss2
+
+      - name: Download release updater artifacts and mirror to Aliyun OSS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
+          ALIYUN_OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
+          ALIYUN_OSS_BUCKET: ${{ secrets.ALIYUN_OSS_BUCKET }}
+          ALIYUN_OSS_ENDPOINT: ${{ secrets.ALIYUN_OSS_ENDPOINT }}
+        run: |
+          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
+          mkdir -p oss_stage
+          gh release download "v${VERSION}" --dir oss_stage --pattern "latest.json"
+
+          python3 - "$VERSION" <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import urllib.parse
+          import oss2
+
+          version = sys.argv[1]
+          ak = os.environ["ALIYUN_OSS_ACCESS_KEY_ID"]
+          sk = os.environ["ALIYUN_OSS_ACCESS_KEY_SECRET"]
+          bucket_name = os.environ["ALIYUN_OSS_BUCKET"].strip()
+          endpoint = os.environ["ALIYUN_OSS_ENDPOINT"].strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+
+          auth = oss2.Auth(ak, sk)
+          bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name)
+
+          latest_path = os.path.join("oss_stage", "latest.json")
+          with open(latest_path, "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
+          uploaded = set()
+
+          for plat, info in manifest.get("platforms", {}).items():
+              url = info.get("url", "")
+              if not url:
+                  continue
+              filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
+              local_file = os.path.join("oss_stage", filename)
+              if filename not in uploaded:
+                  if not os.path.exists(local_file):
+                      subprocess.run(
+                          ["gh", "release", "download", f"v{version}", "--dir", "oss_stage", "--pattern", filename],
+                          check=True,
+                      )
+                  object_key = f"crysrust/v{version}/{filename}"
+                  print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}")
+                  bucket.put_object_from_file(object_key, local_file)
+                  uploaded.add(filename)
+              info["url"] = f"{base_url}/{urllib.parse.quote(filename)}"
+
+          mirror_json = json.dumps(manifest, indent=2).encode("utf-8")
+          bucket.put_object(
+              "crysrust/latest.json",
+              mirror_json,
+              headers={
+                  "Content-Type": "application/json; charset=utf-8",
+                  "Cache-Control": "no-cache, max-age=60",
+              },
+          )
+          print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json")
+          PY

@@ -30,6 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -41,6 +42,18 @@
       "nsis": {
         "template": "windows/installer.nsi",
         "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU4NzQ3RjNBMjJDNDM1RkMKUldUOE5jUWlPbjkwNkxCRlgvQTBMczFPaDl2bEt2eXNHNi9MR21aeFBmb01XamlBYVh2Smd2K1YK",
+      "endpoints": [
+        "https://crysrust-releases.oss-cn-shenzhen.aliyuncs.com/crysrust/latest.json",
+        "https://github.com/1CoreBrain/crysrust/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

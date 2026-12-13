@@ -11,6 +11,9 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { isTauriRuntime } from "../api/client";
 import type { ThemeId } from "../types/theme";
 
 const REPO_URL = "https://github.com/1CoreBrain/crysrust";
@@ -195,66 +198,146 @@ export const UpdateModal: React.FC<{
   onClose: () => void;
   onOpenUrl: (url: string) => void;
 }> = ({ currentVersion, onClose, onOpenUrl }) => {
-  const [status, setStatus] = useState<"checking" | "up-to-date" | "update-available" | "error">(
-    "checking"
-  );
+  const [status, setStatus] = useState<
+    "checking" | "up-to-date" | "update-available" | "downloading" | "installing" | "error"
+  >("checking");
+  const [nativeUpdate, setNativeUpdate] = useState<Update | null>(null);
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [checkNonce, setCheckNonce] = useState(0);
+  const [downloadedBytes, setDownloadedBytes] = useState(0);
+  const [totalBytes, setTotalBytes] = useState<number | null>(null);
 
   const runCheck = useCallback(() => {
     setCheckNonce((n) => n + 1);
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const controller = new AbortController();
     setStatus("checking");
     setErrorMsg("");
+    setNativeUpdate(null);
+    setRelease(null);
+    setDownloadedBytes(0);
+    setTotalBytes(null);
 
-    fetch(LATEST_RELEASE_API, {
-      headers: { Accept: "application/vnd.github+json" },
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`GitHub API responded with HTTP ${res.status}`);
-        }
-        return (await res.json()) as ReleaseInfo;
+    if (isTauriRuntime()) {
+      check()
+        .then((update) => {
+          if (cancelled) return;
+          if (update) {
+            setNativeUpdate(update);
+            setStatus("update-available");
+          } else {
+            setStatus("up-to-date");
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+          setStatus("error");
+        });
+    } else {
+      fetch(LATEST_RELEASE_API, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
       })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setRelease(data);
-        const cmp = compareSemver(data.tag_name, currentVersion);
-        setStatus(cmp > 0 ? "update-available" : "up-to-date");
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setErrorMsg(err instanceof Error ? err.message : String(err));
-        setStatus("error");
-      });
+        .then(async (res) => {
+          if (!res.ok) {
+            throw new Error(`GitHub API responded with HTTP ${res.status}`);
+          }
+          return (await res.json()) as ReleaseInfo;
+        })
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          setRelease(data);
+          const cmp = compareSemver(data.tag_name, currentVersion);
+          setStatus(cmp > 0 ? "update-available" : "up-to-date");
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setErrorMsg(err instanceof Error ? err.message : String(err));
+          setStatus("error");
+        });
+    }
 
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [currentVersion, checkNonce]);
 
-  const releaseSummaryLines = release?.body
-    ? release.body
+  const handleInstallUpdate = async () => {
+    if (!nativeUpdate) return;
+    setStatus("downloading");
+    setErrorMsg("");
+    setDownloadedBytes(0);
+    setTotalBytes(null);
+    try {
+      let downloaded = 0;
+      await nativeUpdate.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          setTotalBytes(event.data.contentLength ?? null);
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          setDownloadedBytes(downloaded);
+        } else if (event.event === "Finished") {
+          setStatus("installing");
+        }
+      });
+      setStatus("installing");
+      await relaunch();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setStatus("error");
+    }
+  };
+
+  const bodyText = nativeUpdate?.body ?? release?.body ?? "";
+  const releaseSummaryLines = bodyText
+    ? bodyText
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line.length > 0 && !line.startsWith("|") && !line.startsWith("---"))
         .slice(0, 6)
     : [];
 
+  const pct =
+    totalBytes && totalBytes > 0 ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : null;
+  const formatMb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const busy = status === "checking" || status === "downloading" || status === "installing";
+
   return (
     <ModalShell
       title="Check for Updates"
       subtitle={`Installed version: v${currentVersion.replace(/^v/i, "")}`}
-      onClose={onClose}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       footer={
         <>
-          <button type="button" className="btn" onClick={runCheck} disabled={status === "checking"}>
+          <button type="button" className="btn" onClick={runCheck} disabled={busy}>
             <RefreshCw size={13} /> Check Again
           </button>
-          {status === "update-available" && release?.html_url ? (
+          {status === "update-available" && nativeUpdate ? (
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onOpenUrl(RELEASES_URL)}
+              >
+                <ExternalLink size={13} /> GitHub
+              </button>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={handleInstallUpdate}
+              >
+                <Download size={13} /> Download &amp; Install
+              </button>
+            </>
+          ) : status === "update-available" && release?.html_url ? (
             <button
               type="button"
               className="btn primary"
@@ -263,7 +346,7 @@ export const UpdateModal: React.FC<{
               <Download size={13} /> Download Release
             </button>
           ) : (
-            <button type="button" className="btn primary" onClick={onClose}>
+            <button type="button" className="btn primary" onClick={onClose} disabled={busy}>
               Close
             </button>
           )}
@@ -274,8 +357,8 @@ export const UpdateModal: React.FC<{
         <div className="status-card">
           <RefreshCw size={18} className="spin" />
           <div>
-            <div className="status-title">Checking GitHub Releases...</div>
-            <div className="status-sub">Querying latest CrysRust release metadata</div>
+            <div className="status-title">Checking for updates...</div>
+            <div className="status-sub">Connecting to update server</div>
           </div>
         </div>
       )}
@@ -289,22 +372,27 @@ export const UpdateModal: React.FC<{
             </div>
             <div className="status-sub">
               {release?.tag_name
-                ? `Latest published release on GitHub is ${release.tag_name}.`
-                : "Running the latest published release."}
+                ? `Latest published release is ${release.tag_name}.`
+                : "You are running the latest version of CrysRust."}
             </div>
           </div>
         </div>
       )}
 
-      {status === "update-available" && release && (
+      {status === "update-available" && (nativeUpdate || release) && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="status-card accent">
             <Sparkles size={18} />
             <div>
-              <div className="status-title">Update available: {release.tag_name}</div>
+              <div className="status-title">
+                Update available: v{(nativeUpdate?.version ?? release?.tag_name ?? "").replace(/^v/i, "")}
+              </div>
               <div className="status-sub">
-                {release.name || `Release ${release.tag_name}`} · Published{" "}
-                {release.published_at ? new Date(release.published_at).toLocaleDateString() : ""}
+                {nativeUpdate
+                  ? "Ready to download, verify, and install inside CrysRust."
+                  : `${release?.name || `Release ${release?.tag_name}`} · Published ${
+                      release?.published_at ? new Date(release.published_at).toLocaleDateString() : ""
+                    }`}
               </div>
             </div>
           </div>
@@ -318,12 +406,46 @@ export const UpdateModal: React.FC<{
         </div>
       )}
 
+      {(status === "downloading" || status === "installing") && (
+        <div className="update-progress-wrap">
+          <div className="status-card accent">
+            <RefreshCw size={18} className="spin" />
+            <div>
+              <div className="status-title">
+                {status === "installing"
+                  ? "Installing update & restarting..."
+                  : `Downloading CrysRust v${nativeUpdate?.version ?? ""}...`}
+              </div>
+              <div className="status-sub">
+                {status === "installing"
+                  ? "CrysRust will reopen automatically once installation completes."
+                  : "Signature will be verified automatically before installing."}
+              </div>
+            </div>
+          </div>
+          <div className="update-progress-track">
+            <div
+              className="update-progress-fill"
+              style={{ width: `${status === "installing" ? 100 : (pct ?? 15)}%` }}
+            />
+          </div>
+          <div className="update-progress-meta">
+            <span>
+              {totalBytes
+                ? `${formatMb(downloadedBytes)} / ${formatMb(totalBytes)}`
+                : formatMb(downloadedBytes)}
+            </span>
+            <span>{status === "installing" ? "100%" : pct !== null ? `${pct}%` : "..."}</span>
+          </div>
+        </div>
+      )}
+
       {status === "error" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div className="status-card danger">
             <AlertCircle size={18} />
             <div>
-              <div className="status-title">Unable to check for updates</div>
+              <div className="status-title">Unable to check or install update</div>
               <div className="status-sub">{errorMsg || "Network request failed."}</div>
             </div>
           </div>
