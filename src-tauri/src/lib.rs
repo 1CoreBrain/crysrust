@@ -159,7 +159,21 @@ fn cmd_open_external_url(url: String) -> Result<(), String> {
     if !allowed {
         return Err("Unsupported external URL".to_string());
     }
-    open::that_detached(&url).map_err(|e| e.to_string())
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("explorer.exe")
+            .arg(&url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open::that_detached(&url).map_err(|e| e.to_string())
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
