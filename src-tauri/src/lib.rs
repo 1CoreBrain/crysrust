@@ -162,6 +162,37 @@ fn cmd_open_external_url(url: String) -> Result<(), String> {
     open::that_detached(&url).map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct SavedWindowState {
+    width: f64,
+    height: f64,
+    #[serde(default)]
+    maximized: bool,
+}
+
+fn load_window_state(path: &Path) -> Option<SavedWindowState> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let state: SavedWindowState = serde_json::from_str(&raw).ok()?;
+    if state.width.is_finite()
+        && state.height.is_finite()
+        && (1024.0..=7680.0).contains(&state.width)
+        && (680.0..=4320.0).contains(&state.height)
+    {
+        Some(state)
+    } else {
+        None
+    }
+}
+
+fn save_window_state(path: &Path, state: &SavedWindowState) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(state) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
@@ -171,14 +202,68 @@ pub fn run() {
     builder
         .setup(|app| {
             let data_dir = pick_writable_webview_dir(app);
+            let state_path = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|d| d.join("window-state.json"));
+            let saved_state = state_path.as_deref().and_then(load_window_state);
+
             if let Some(win_cfg) = app.config().app.windows.first().cloned() {
+                let initial_state = saved_state.clone().unwrap_or(SavedWindowState {
+                    width: win_cfg.width,
+                    height: win_cfg.height,
+                    maximized: false,
+                });
+
                 let mut builder = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
                 if let Some(dir) = data_dir {
                     builder = builder.data_directory(dir);
                 }
+                if let Some(ref s) = saved_state {
+                    builder = builder.inner_size(s.width, s.height).maximized(s.maximized);
+                }
                 let win = builder.build()?;
                 if let Ok(img) = tauri::image::Image::from_bytes(LOGO_ALABASTER) {
                     let _ = win.set_icon(img);
+                }
+
+                if let Some(path) = state_path {
+                    let tracked = std::sync::Arc::new(std::sync::Mutex::new(initial_state));
+                    let win_handle = win.clone();
+                    win.on_window_event(move |event| match event {
+                        tauri::WindowEvent::Resized(phys_size) => {
+                            if phys_size.width == 0 || phys_size.height == 0 {
+                                return;
+                            }
+                            if win_handle.is_minimized().unwrap_or(false) {
+                                return;
+                            }
+                            let is_max = win_handle.is_maximized().unwrap_or(false);
+                            if let Ok(mut st) = tracked.lock() {
+                                st.maximized = is_max;
+                                if !is_max {
+                                    let scale = win_handle.scale_factor().unwrap_or(1.0).max(0.5);
+                                    let lw = (phys_size.width as f64 / scale).round();
+                                    let lh = (phys_size.height as f64 / scale).round();
+                                    if (1024.0..=7680.0).contains(&lw)
+                                        && (680.0..=4320.0).contains(&lh)
+                                    {
+                                        st.width = lw;
+                                        st.height = lh;
+                                    }
+                                }
+                                save_window_state(&path, &st);
+                            }
+                        }
+                        tauri::WindowEvent::CloseRequested { .. }
+                        | tauri::WindowEvent::Destroyed => {
+                            if let Ok(st) = tracked.lock() {
+                                save_window_state(&path, &st);
+                            }
+                        }
+                        _ => {}
+                    });
                 }
             }
             Ok(())
