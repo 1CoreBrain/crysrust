@@ -186,6 +186,8 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
           role="menu"
           aria-label="CrysRust Settings"
           style={{ top: menuPos.top, left: menuPos.left }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"

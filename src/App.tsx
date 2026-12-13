@@ -524,7 +524,7 @@ export default function App() {
     if (e.button !== 0 || !isTauriRuntime()) return;
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest(".win-btn")) return;
+    if (target.closest(".win-btn, .logo-dropdown")) return;
 
     const interactiveBtn = target.closest(".tab-btn, .theme-pill, .brand-logo-btn");
     if (!interactiveBtn) {
@@ -569,7 +569,7 @@ export default function App() {
   }, []);
 
   const handleTitlebarDoubleClick = useCallback((e: React.MouseEvent) => {
-    if (isTauriRuntime() && !(e.target as HTMLElement).closest("button")) {
+    if (isTauriRuntime() && !(e.target as HTMLElement).closest("button, .logo-dropdown")) {
       getCurrentWindow().toggleMaximize().catch(() => {});
     }
   }, []);
