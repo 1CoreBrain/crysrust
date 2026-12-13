@@ -146,29 +146,9 @@ pub fn simulate_laue(
     let c_axis = normalize(mat3_mul_vec(&r_total, [m[0][2], m[1][2], m[2][2]]));
     let stereogram_axes = [a_axis, b_axis, c_axis];
 
-    // Compute per-axis HKL bounds from direct cell lengths and d_min so elongated cells
-    // (e.g., layered oxides with c = 28 A) include all allowed reflections along every zone axis.
-    let eff_d_min = params.d_min.max(0.25);
-    let base_cap = params.max_hkl.clamp(4, 64);
-    let mut h_max = ((structure.cell.a / eff_d_min).ceil() as i32)
-        .max(base_cap.min(12))
-        .min(64);
-    let mut k_max = ((structure.cell.b / eff_d_min).ceil() as i32)
-        .max(base_cap.min(12))
-        .min(64);
-    let mut l_max = ((structure.cell.c / eff_d_min).ceil() as i32)
-        .max(base_cap.min(12))
-        .min(64);
-
-    // Keep total enumeration bounded for very large unit cells while preserving axis aspect ratio
-    let max_points: f64 = 120_000.0;
-    let total_pts = (2 * h_max + 1) as f64 * (2 * k_max + 1) as f64 * (2 * l_max + 1) as f64;
-    if total_pts > max_points {
-        let shrink = (max_points / total_pts).cbrt();
-        h_max = ((h_max as f64 * shrink).floor() as i32).max(2);
-        k_max = ((k_max as f64 * shrink).floor() as i32).max(2);
-        l_max = ((l_max as f64 * shrink).floor() as i32).max(2);
-    }
+    // Bragg's law also excludes d below half the shortest wavelength.
+    let [h_max, k_max, l_max] =
+        super::reflection_bounds(&structure.cell, params.d_min.max(params.lambda_min / 2.0))?;
 
     let half_w = params.detector_width_mm * 0.5;
     let half_h = params.detector_height_mm * 0.5;

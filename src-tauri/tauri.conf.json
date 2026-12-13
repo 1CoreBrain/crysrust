@@ -41,7 +41,9 @@
     "windows": {
       "nsis": {
         "template": "windows/installer.nsi",
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": ["English", "SimpChinese"],
+        "displayLanguageSelector": true
       }
     }
   },

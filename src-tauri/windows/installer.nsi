@@ -214,10 +214,14 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !endif
 !endif
 
-; Define registry key to store installer language
-!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
-!define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
-!define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
+; Keep the app's initial language independent of the publisher and install directory.
+; Save explicitly so a passive update cannot replace it with the Windows language.
+!define LANGUAGEKEY "Software\${BUNDLEID}"
+!define LANGUAGEFILE "crysrust-install-language.txt"
+!define MUI_LANGDLL_WINDOWTITLE "CrysRust Setup / 安装程序"
+!define MUI_LANGDLL_INFO "Select a language / 请选择语言"
+!define MUI_LANGDLL_ALLLANGUAGES
+Var SelectedLanguage
 
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
@@ -300,6 +304,11 @@ FunctionEnd
 ; text. `0` as the language id means the language inserted right above.
 ; TODO: remove the `choowHowToInstall` fallback in a future major version
 {{#each languages}}
+!if "{{this}}" == "SimpChinese"
+  !define /redef LANGFILE_LANGDLL_FMT "简体中文"
+!else
+  !define /redef LANGFILE_LANGDLL_FMT "%NATIVENAME%"
+!endif
 !insertmacro MUI_LANGUAGE "{{this}}"
 LangString choowHowToInstall 0 ""
 {{/each}}
@@ -307,6 +316,27 @@ LangString choowHowToInstall 0 ""
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+
+!macro LoadInstallLanguage
+  ReadRegStr $0 HKCU "${LANGUAGEKEY}" "Installer Language"
+  ${If} ${FileExists} "$INSTDIR\${LANGUAGEFILE}"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\${LANGUAGEFILE}" r
+    ${IfNot} ${Errors}
+      FileRead $1 $2 5
+      FileClose $1
+      ${If} $2 == "${LANG_SIMPCHINESE}"
+      ${OrIf} $2 == "${LANG_ENGLISH}"
+        StrCpy $0 $2
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} $0 == "${LANG_SIMPCHINESE}"
+  ${OrIf} $0 == "${LANG_ENGLISH}"
+    StrCpy $LANGUAGE $0
+  ${EndIf}
+  ClearErrors
+!macroend
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
@@ -323,10 +353,6 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
-
-  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
-  !endif
 
   !insertmacro SetContext
 
@@ -358,6 +384,16 @@ Function .onInit
 
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
+  !endif
+
+  !insertmacro LoadInstallLanguage
+  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode <> 1
+    ${AndIf} $UpdateMode <> 1
+      !insertmacro MUI_LANGDLL_DISPLAY
+      StrCpy $SelectedLanguage $LANGUAGE
+    ${EndIf}
   !endif
 
   ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
@@ -497,6 +533,23 @@ Section Install
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
+  ${If} $SelectedLanguage != ""
+    ClearErrors
+    WriteRegStr HKCU "${LANGUAGEKEY}" "Installer Language" $SelectedLanguage
+    ${If} ${Errors}
+      ; Use the per-user install directory if registry writes are restricted.
+      ClearErrors
+      FileOpen $0 "$INSTDIR\${LANGUAGEFILE}" w
+      ${IfNot} ${Errors}
+        FileWrite $0 $SelectedLanguage
+        FileClose $0
+      ${EndIf}
+    ${Else}
+      Delete "$INSTDIR\${LANGUAGEFILE}"
+    ${EndIf}
+    ClearErrors
+  ${EndIf}
+
   ; Auto close this page for passive mode
   ${If} $PassiveMode = 1
     SetAutoClose true
@@ -527,7 +580,7 @@ Function un.onInit
     !insertmacro MULTIUSER_UNINIT
   !endif
 
-  !insertmacro MUI_UNGETLANGUAGE
+  !insertmacro LoadInstallLanguage
 
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -564,6 +617,9 @@ Section Uninstall
   ; Delete the app directory and its content from disk
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} $UpdateMode <> 1
+    Delete "$INSTDIR\${LANGUAGEFILE}"
+  ${EndIf}
 
   ; Delete resources
   {{#each resources}}
@@ -653,7 +709,9 @@ Section Uninstall
     DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty SHCTX "${MANUKEY}"
 
-    ; Clear the install language from registry
+    ; Clear the current and legacy installer language values.
+    DeleteRegValue HKCU "${LANGUAGEKEY}" "Installer Language"
+    DeleteRegKey /ifempty HKCU "${LANGUAGEKEY}"
     DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
     DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"

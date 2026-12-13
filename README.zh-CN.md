@@ -4,6 +4,8 @@
 
 **CrysRust** 是一款开源、跨平台的晶体学与衍射模拟桌面软件。你可以用它查看晶体的三维结构、模拟粉末 XRD 图谱和单晶 Laue 衍射斑点。软件采用 **Rust + Tauri v2** 和 **React + TypeScript + Three.js** 开发。
 
+运行 Windows `.exe` 安装程序时，可以选择 **English** 或 **简体中文**。CrysRust 首次启动时会使用所选语言。更新或重新安装时，软件会保留已保存的界面语言设置。
+
 单击左上角的 CrysRust 图标，选择 **Language → 简体中文** 即可切换到中文界面。设置立即生效，下次启动时会保留你的选择。若要切回英文，选择 **语言 → English**。
 
 https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
@@ -11,6 +13,9 @@ https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 ## 核心功能
 
 ### CIF 与 CMTX 文件导入和导出
+
+- 多结构 CIF 中的各个结构会分别列在侧栏，默认选中第一个。只包含文献信息的数据块会跳过。导出时仅保存当前选中的结构，原文件中的部分元数据和测量不确定度不会保留。
+- CIF 和 CMTX 均可保留各向异性位移张量。粉末 XRD 和 Laue 模拟会对各个对称等价位点的张量进行相应变换，没有张量时使用各向同性位移参数。模拟基于运动学模型，强度为相对值。详见[参考计算与数值容差](crates/crysrust-core/tests/README.md)。
 
 - 支持 **IUCr CIF（`.cif`）** 格式，可处理晶胞参数、空间群（H–M 符号、Hall 符号或 IT 编号）、显式对称操作、原子的分数坐标与笛卡尔坐标、占位率、各向同性位移参数 $U_{\text{iso}}/B_{\text{iso}}$ 和各向异性位移参数 $U_{ij}$。
 - 支持 **CMTX（`.cmtx`）** 纯文本结构文件，可处理 `TITL`、`NOTE`、`CELL`、`SPGR`、`SYMM`、`OSHF`、`ATOM`、`OCCU`、`UISO`、`UANI`、`BANI`、`BOND` 和 `BRNG` 等记录。

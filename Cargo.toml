@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/crysrust-core", "src-tauri"]
+members = ["crates/crysrust-core", "src-tauri", "tools/release"]
 resolver = "2"
 
 [workspace.package]

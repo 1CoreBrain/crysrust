@@ -38,11 +38,15 @@ jobs:
 
       - name: Install frontend dependencies and build
         run: |
-          pnpm install
+          pnpm install --frozen-lockfile
           pnpm build
 
       - name: Run workspace unit tests
-        run: cargo test --workspace --verbose
+        run: cargo test --workspace --locked --verbose
+
+      - name: Check app version consistency
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo run --locked -p crysrust-release -- "v$(jq -r .version package.json)"
 
       - name: Build native Tauri binary
         run: cargo build -p crysrust

@@ -458,6 +458,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "windows",
+ "windows-registry",
 ]
 
 [[package]]
@@ -468,6 +469,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "crysrust-release"
+version = "0.2.3"
+dependencies = [
+ "base64 0.23.1",
+ "minisign-verify",
+ "serde_json",
 ]
 
 [[package]]

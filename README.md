@@ -4,6 +4,8 @@
 
 **CrysRust** is an open-source, cross-platform crystallography and diffraction desktop studio built with **Rust + Tauri v2** and **React + TypeScript + Three.js**.
 
+The Windows `.exe` installer lets you choose **English** or **简体中文**. CrysRust uses that language on first launch. Updates and reinstalls keep your saved app language.
+
 To switch languages in the app, click the CrysRust logo in the upper left and choose **Language → English** or **简体中文**. The change takes effect immediately and is saved for future sessions.
 
 https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
@@ -11,8 +13,10 @@ https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 ## Core Features
 
 1. **CIF & CMTX Parsing & Export**
-   - Full **IUCr `.cif`** parser & exporter (unit cell, space-group H–M / Hall / IT number, explicit symmetry operations, fractional & Cartesian sites, occupancies, $U_{\text{iso}}/B_{\text{iso}}$, anisotropic $U_{ij}$).
+   - **IUCr `.cif`** import and export (unit cell, space-group H–M / Hall / IT number, explicit symmetry operations, fractional & Cartesian sites, occupancies, $U_{\text{iso}}/B_{\text{iso}}$, anisotropic $U_{ij}$).
    - **CMTX (`.cmtx`)** plain-text structure parser & exporter (`TITL`, `NOTE`, `CELL`, `SPGR`, `SYMM`, `OSHF`, `ATOM`, `OCCU`, `UISO`/`UANI`/`BANI`, `BOND`/`BRNG`).
+   - Each structural CIF data block appears separately in the sidebar. The first is selected automatically. Export saves only the selected structure. Blocks containing publication metadata alone are skipped.
+   - Both formats preserve anisotropic displacement tensors. XRD and Laue use the tensor for each symmetry copy, falling back to isotropic damping when the tensor is absent.
    - Embedded **564-entry IUCr 230 space-group table** (all Hall/H–M settings and origin choices such as `F d -3 m :2`).
    - Built-in sample structures: Silicon (Si), Halite (NaCl), $\alpha$-Quartz ($\text{SiO}_2$), Barium Titanate ($\text{BaTiO}_3$), and Gold (Au).
 2. **3D Crystal Structure Visualization**
@@ -23,6 +27,10 @@ https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 4. **Single-Crystal Laue Simulation**
    - White-beam Ewald sphere construction for flat-plate **Back-Reflection** and **Transmission** detectors.
    - Zone-axis `[u v w]` alignment, live Euler `Tilt X` / `Tilt Y` / `Spin Z`, collinear harmonic superposition $(nh, nk, nl)$, and interactive spot hover.
+
+## Scientific checks and limits
+
+See [reference calculations and numerical tolerances](crates/crysrust-core/tests/README.md). Calculations use a kinematic model and relative intensities. CIF and CMTX exports describe the selected structure and do not preserve every source field or uncertainty.
 
 ## Architecture
 

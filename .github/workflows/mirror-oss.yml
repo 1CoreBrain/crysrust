@@ -1,12 +1,24 @@
 name: Mirror Release to Aliyun OSS
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.2.3, without leading v)"
+        description: "Published stable version to mirror"
         required: true
         type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crysrust-oss-mirror
+  cancel-in-progress: false
 
 jobs:
   mirror-to-aliyun-oss:
@@ -30,7 +42,10 @@ jobs:
           ALIYUN_OSS_ENDPOINT: ${{ secrets.ALIYUN_OSS_ENDPOINT }}
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           VERSION="${RELEASE_VERSION#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh release view --json tagName --jq .tagName)" == "v$VERSION" ]]
           mkdir -p oss_stage
           gh release download "v${VERSION}" --dir oss_stage
 
@@ -57,6 +72,22 @@ jobs:
               fn for fn in sorted(os.listdir("oss_stage"))
               if fn != "latest.json" and os.path.isfile(os.path.join("oss_stage", fn))
           ]
+
+          latest_path = os.path.join("oss_stage", "latest.json")
+          with open(latest_path, "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          if manifest.get("version", "").removeprefix("v") != version:
+              raise ValueError("Mismatched updater version")
+          platforms = manifest.get("platforms", {})
+          for platform in ("windows-x86_64", "linux-x86_64", "darwin-aarch64", "darwin-x86_64"):
+              if platform not in platforms:
+                  raise ValueError(f"Missing platform {platform}")
+          for platform, info in platforms.items():
+              name = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(info["url"]).path))
+              if name not in stage_files or not info.get("signature"):
+                  raise ValueError(f"Missing update or signature for {platform}")
+              info["url"] = f"{base_url}/{urllib.parse.quote(name)}"
 
           def upload_one(filename: str) -> None:
               local_file = os.path.join("oss_stage", filename)
@@ -100,17 +131,6 @@ jobs:
                       },
                   )
 
-          latest_path = os.path.join("oss_stage", "latest.json")
-          with open(latest_path, "r", encoding="utf-8") as f:
-              manifest = json.load(f)
-
-          for plat, info in manifest.get("platforms", {}).items():
-              url = info.get("url", "")
-              if not url:
-                  continue
-              filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
-              info["url"] = f"{base_url}/{urllib.parse.quote(filename)}"
-
           mirror_json = json.dumps(manifest, indent=2).encode("utf-8")
           bucket.put_object(
               "crysrust/latest.json",
@@ -122,16 +142,5 @@ jobs:
           )
           print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json", flush=True)
 
-          # 4. Clean up older crysrust/v*/ version folders (keeps crysrust/v{version}/, crysrust/latest/, and latest.json)
-          keep_prefix = f"crysrust/v{version}/"
-          stale_keys = [
-              obj.key
-              for obj in oss2.ObjectIterator(bucket, prefix="crysrust/v")
-              if not obj.key.startswith(keep_prefix)
-          ]
-          if stale_keys:
-              print(f"Cleaning up {len(stale_keys)} old file(s) from previous version folders...", flush=True)
-              for i in range(0, len(stale_keys), 1000):
-                  bucket.batch_delete_objects(stale_keys[i : i + 1000])
-              print("Old version cleanup complete.", flush=True)
+          # Keep previous versioned files available for rollback and cached manifests.
           PY

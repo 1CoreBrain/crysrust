@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { useLanguage } from "./i18n";
 import { sampleText, localizeError } from "./i18n/data";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -32,11 +33,8 @@ import { Structure3DView } from "./components/Structure3DView";
 import type {
   CrystalStructure,
   LaueParams,
-  LaueResult,
   PowderXRDParams,
-  PowderXRDResult,
   SampleInfo,
-  Scene3D,
   Scene3DOptions,
 } from "./types/crystal";
 import {
@@ -63,6 +61,33 @@ interface NoticeState {
 
 const ISSUES_URL = "https://github.com/1CoreBrain/crysrust/issues";
 const DRAG_THRESHOLD_PX = 5;
+
+// Never show the previous crystal's result while importing or after a failed calculation.
+function useCalculation<P, T>(
+  structure: CrystalStructure | null,
+  params: P,
+  calculate: (crystal: CrystalStructure, options: P) => Promise<T>
+) {
+  const [state, setState] = useState<{
+    crystal: CrystalStructure;
+    result: T | null;
+    error: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!structure) return;
+    let current = true;
+    calculate(structure, params).then(
+      (result) => {
+        if (current) setState({ crystal: structure, result, error: null });
+      },
+      (err) => {
+        if (current) setState({ crystal: structure, result: null, error: String(err) });
+      }
+    );
+    return () => { current = false; };
+  }, [structure, params, calculate]);
+  return state?.crystal === structure ? state : null;
+}
 
 export default function App() {
   const { language, t } = useLanguage();
@@ -93,7 +118,7 @@ export default function App() {
     getCurrentWindow().setAlwaysOnTop(preferences.alwaysOnTop).catch(() => {});
   }, [preferences.alwaysOnTop]);
 
-  const [appVersion, setAppVersion] = useState<string>("0.2.3");
+  const [appVersion, setAppVersion] = useState<string>(version);
   useEffect(() => {
     getAppVersion()
       .then((v) => {
@@ -118,14 +143,12 @@ export default function App() {
   );
   const [showCell, setShowCell] = useState<boolean>(() => preferences.structure3d.showCell);
   const [showBonds, setShowBonds] = useState<boolean>(() => preferences.structure3d.showBonds);
-  const [scene3d, setScene3d] = useState<Scene3D | null>(null);
 
   // Powder XRD state (initialized from saved defaults)
   const [xrdParams, setXrdParams] = useState<PowderXRDParams>(() =>
     buildDefaultXrdParams(preferences)
   );
   const [xrdAxis, setXrdAxis] = useState<AxisMode>(() => preferences.powderXrd.axis);
-  const [xrdResult, setXrdResult] = useState<PowderXRDResult | null>(null);
 
   // Single-Crystal Laue state (initialized from saved defaults)
   const [laueParams, setLaueParams] = useState<LaueParams>(() =>
@@ -138,7 +161,6 @@ export default function App() {
   const [laueShowStereogram, setLaueShowStereogram] = useState<boolean>(
     () => preferences.laue.showStereogram
   );
-  const [laueResult, setLaueResult] = useState<LaueResult | null>(null);
 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [notice, setNotice] = useState<NoticeState | null>(null);
@@ -148,18 +170,24 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const htmlDragCounterRef = useRef<number>(0);
 
-  const registerImportedStructure = useCallback((st: CrystalStructure, filename: string) => {
-    const importId = `imported-${Date.now()}-${filename}`;
-    const newEntry: SampleInfo = {
-      id: importId,
-      name: st.title || filename,
-      format: st.source_format || "cif",
-      description: `${filename} (${st.space_group || "P 1"})`,
-    };
-    setImportedStructures((prev) => ({ ...prev, [importId]: st }));
-    setSamples((prev) => [newEntry, ...prev]);
-    setActiveSampleId(importId);
-    setStructure(st);
+  const selection = useRef(0);
+  const registerImportedStructures = useCallback((structures: CrystalStructure[], filename: string) => {
+    if (!structures.length) return;
+    const batch = ++selection.current;
+    const entries: SampleInfo[] = structures.map((st, index) => {
+      const block = structures.length > 1 ? ` [${index + 1}/${structures.length}]` : "";
+      return {
+        id: `imported-${batch}-${index}`,
+        name: st.title || filename,
+        format: st.source_format || "cif",
+        description: `${filename}${block} (${st.space_group || st.space_group_number || "P 1"})`,
+      };
+    });
+    const imported = Object.fromEntries(entries.map(({ id }, i) => [id, structures[i]]));
+    setImportedStructures((prev) => ({ ...prev, ...imported }));
+    setSamples((prev) => [...entries, ...prev]);
+    setActiveSampleId(entries[0].id);
+    setStructure(structures[0]);
     setError(null);
   }, []);
 
@@ -181,8 +209,8 @@ export default function App() {
           const firstPath = payload.paths?.[0];
           if (firstPath) {
             loadStructureFromPath(firstPath)
-              .then(({ structure: st, filename }) => {
-                registerImportedStructure(st, filename);
+              .then(({ structures: st, filename }) => {
+                registerImportedStructures(st, filename);
               })
               .catch((err) => setError(String(err)));
           }
@@ -198,67 +226,40 @@ export default function App() {
       cancelled = true;
       unlisten?.();
     };
-  }, [registerImportedStructure]);
+  }, [registerImportedStructures]);
 
   // Load sample catalog and default Silicon structure on boot
   useEffect(() => {
     listSamples()
-      .then((list) => setSamples(list))
+      .then((list) => setSamples((prev) => [...prev.filter((s) => s.id.startsWith("imported-")), ...list]))
       .catch((err) => setError(String(err)));
     loadSample("silicon")
       .then((st) => {
+        if (selection.current !== 0) return;
         setStructure(st);
         setError(null);
       })
       .catch((err) => setError(String(err)));
   }, []);
 
-  // Rebuild 3D scene whenever structure or options change
-  useEffect(() => {
-    if (!structure) return;
-    buildScene3D(structure, sceneOptions)
-      .then((s) => {
-        setScene3d(s);
-        setError(null);
-      })
-      .catch((err) => setError(String(err)));
-  }, [structure, sceneOptions]);
-
-  // Simulate Powder XRD when active tab is XRD or structure/params change
-  useEffect(() => {
-    if (!structure || activeTab !== "xrd") return;
-    simulatePowderXRD(structure, xrdParams)
-      .then((res) => {
-        setXrdResult(res);
-        setError(null);
-      })
-      .catch((err) => setError(String(err)));
-  }, [structure, xrdParams, activeTab]);
-
-  // Simulate Laue when active tab is Laue or structure/params change
-  useEffect(() => {
-    if (!structure || activeTab !== "laue") return;
-    simulateLaue(structure, laueParams)
-      .then((res) => {
-        setLaueResult(res);
-        setError(null);
-      })
-      .catch((err) => setError(String(err)));
-  }, [structure, laueParams, activeTab]);
+  const scene = useCalculation(structure, sceneOptions, buildScene3D);
+  const xrd = useCalculation(activeTab === "xrd" ? structure : null, xrdParams, simulatePowderXRD);
+  const laue = useCalculation(activeTab === "laue" ? structure : null, laueParams, simulateLaue);
+  const scene3d = scene?.result ?? null;
+  const xrdResult = xrd?.result ?? null;
+  const laueResult = laue?.result ?? null;
+  const visibleError = error ?? xrd?.error ?? laue?.error ?? scene?.error;
 
   const handleSelectSample = async (id: string) => {
+    const request = ++selection.current;
     try {
+      const st = importedStructures[id] ?? await loadSample(id);
+      if (request !== selection.current) return;
       setActiveSampleId(id);
-      if (importedStructures[id]) {
-        setStructure(importedStructures[id]);
-        setError(null);
-        return;
-      }
-      const st = await loadSample(id);
       setStructure(st);
       setError(null);
     } catch (err) {
-      setError(String(err));
+      if (request === selection.current) setError(String(err));
     }
   };
 
@@ -266,7 +267,7 @@ export default function App() {
     try {
       const text = await file.text();
       const st = await parseStructure(text, file.name);
-      registerImportedStructure(st, file.name);
+      registerImportedStructures(st, file.name);
     } catch (err) {
       setError(String(err));
     }
@@ -568,7 +569,7 @@ export default function App() {
         </div>
 
         <div>
-          <div className="section-title">{t.samples}</div>
+          <div className="section-title">{Object.keys(importedStructures).length ? t.structures : t.samples}</div>
           <div className="sample-list">
             {samples.map((s) => (
               <button
@@ -627,7 +628,7 @@ export default function App() {
           </div>
         )}
 
-        {error && <div className="error-banner">{localizeError(language, error)}</div>}
+        {visibleError && <div className="error-banner">{localizeError(language, visibleError)}</div>}
       </aside>
 
       {/* Main Content */}
