@@ -286,10 +286,6 @@ export const LaueView: React.FC<Props> = ({
   paramsRef.current = params;
   const rafRef = useRef<number | null>(null);
 
-  const handleResetAll = () => {
-    onReset();
-  };
-
   // Redraw crisp full-bleed canvas whenever window/viewport resizes
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -681,7 +677,7 @@ export const LaueView: React.FC<Props> = ({
           <button
             className="btn"
             style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
-            onClick={handleResetAll}
+            onClick={onReset}
             title="Reset Laue orientation, instrument, and detector settings"
           >
             <RotateCcw size={12} /> Reset

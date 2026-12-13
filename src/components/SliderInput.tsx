@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { inferDecimals, wheelValue } from "./wheelStep";
 
 interface SliderInputProps {
   label: string;
@@ -10,12 +11,6 @@ interface SliderInputProps {
   suffix?: string;
   extraHint?: string;
   onChange: (next: number) => void;
-}
-
-function inferDecimals(step: number): number {
-  const s = step.toString();
-  const idx = s.indexOf(".");
-  return idx >= 0 ? s.length - idx - 1 : 0;
 }
 
 export const SliderInput: React.FC<SliderInputProps> = ({
@@ -51,10 +46,7 @@ export const SliderInput: React.FC<SliderInputProps> = ({
       e.stopPropagation();
 
       const cur = latestRef.current;
-      const deltaStep = e.shiftKey ? cur.step * 10 : cur.step;
-      const dir = e.deltaY < 0 ? 1 : -1;
-      const clamped = Math.max(cur.min, Math.min(cur.max, cur.value + dir * deltaStep));
-      const rounded = Number(clamped.toFixed(cur.precision));
+      const rounded = wheelValue(e, cur.value, cur.step, cur.min, cur.max, cur.precision);
       if (rounded !== cur.value) {
         cur.onChange(rounded);
         setText(rounded.toFixed(cur.precision));

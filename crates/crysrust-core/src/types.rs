@@ -144,28 +144,12 @@ pub struct Scene3D {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Scene3DOptions {
-    #[serde(default = "default_supercell")]
     pub supercell: [usize; 3],
-    #[serde(default = "default_bond_factor")]
     pub bond_factor: f64,
-    #[serde(default = "default_true")]
     pub show_polyhedra: bool,
-    #[serde(default = "default_poly_min_coord")]
     pub poly_min_coord: usize,
-}
-
-fn default_supercell() -> [usize; 3] {
-    [1, 1, 1]
-}
-fn default_bond_factor() -> f64 {
-    1.18
-}
-fn default_true() -> bool {
-    true
-}
-fn default_poly_min_coord() -> usize {
-    4
 }
 
 impl Default for Scene3DOptions {
@@ -179,84 +163,34 @@ impl Default for Scene3DOptions {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileType {
+    #[default]
     PseudoVoigt,
     Gaussian,
     Lorentzian,
 }
 
-impl Default for ProfileType {
-    fn default() -> Self {
-        Self::PseudoVoigt
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PowderXRDParams {
-    #[serde(default = "default_lambda1")]
     pub wavelength: f64,
+    // Omitting Kα2 in input disables it, even though new simulations enable it.
     #[serde(default)]
     pub wavelength_ka2: Option<f64>,
-    #[serde(default = "default_ka2_ratio")]
     pub ka2_ratio: f64,
-    #[serde(default = "default_two_theta_min")]
     pub two_theta_min: f64,
-    #[serde(default = "default_two_theta_max")]
     pub two_theta_max: f64,
-    #[serde(default = "default_step")]
     pub step: f64,
-    #[serde(default)]
     pub profile: ProfileType,
-    #[serde(default = "default_eta")]
     pub eta: f64,
-    #[serde(default = "default_u")]
     pub caglioti_u: f64,
-    #[serde(default = "default_v")]
     pub caglioti_v: f64,
-    #[serde(default = "default_w")]
     pub caglioti_w: f64,
-    #[serde(default = "default_march_r")]
     pub march_dollase_r: f64,
-    #[serde(default = "default_march_hkl")]
     pub march_dollase_hkl: [i32; 3],
-    #[serde(default)]
     pub monochromator_angle: f64,
-}
-
-fn default_lambda1() -> f64 {
-    1.540598
-}
-fn default_ka2_ratio() -> f64 {
-    0.5
-}
-fn default_two_theta_min() -> f64 {
-    5.0
-}
-fn default_two_theta_max() -> f64 {
-    90.0
-}
-fn default_step() -> f64 {
-    0.05
-}
-fn default_eta() -> f64 {
-    0.5
-}
-fn default_u() -> f64 {
-    0.01
-}
-fn default_v() -> f64 {
-    -0.005
-}
-fn default_w() -> f64 {
-    0.02
-}
-fn default_march_r() -> f64 {
-    1.0
-}
-fn default_march_hkl() -> [i32; 3] {
-    [0, 0, 1]
 }
 
 impl Default for PowderXRDParams {
@@ -268,7 +202,7 @@ impl Default for PowderXRDParams {
             two_theta_min: 5.0,
             two_theta_max: 90.0,
             step: 0.05,
-            profile: ProfileType::PseudoVoigt,
+            profile: ProfileType::default(),
             eta: 0.5,
             caglioti_u: 0.01,
             caglioti_v: -0.005,
@@ -302,82 +236,41 @@ pub struct PowderXRDResult {
     pub wavelength: f64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LaueDetectorMode {
+    #[default]
     BackReflection,
     Transmission,
 }
 
-impl Default for LaueDetectorMode {
-    fn default() -> Self {
-        Self::BackReflection
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LaueParams {
-    #[serde(default)]
     pub mode: LaueDetectorMode,
-    #[serde(default = "default_laue_lmin")]
     pub lambda_min: f64,
-    #[serde(default = "default_laue_lmax")]
     pub lambda_max: f64,
-    #[serde(default = "default_laue_dmin")]
     pub d_min: f64,
-    #[serde(default = "default_detector_dist")]
     pub detector_distance_mm: f64,
-    #[serde(default = "default_detector_size")]
     pub detector_width_mm: f64,
-    #[serde(default = "default_detector_size")]
     pub detector_height_mm: f64,
-    #[serde(default = "default_zone_axis")]
     pub zone_axis: [f64; 3],
-    #[serde(default)]
     pub tilt_x_deg: f64,
-    #[serde(default)]
     pub tilt_y_deg: f64,
-    #[serde(default)]
     pub spin_z_deg: f64,
-    #[serde(default = "default_max_hkl")]
     pub max_hkl: i32,
     /// Optional unit quaternion [x, y, z, w] applied after zone-axis alignment (replaces Euler angles when present, avoiding gimbal lock).
-    #[serde(default)]
     pub orientation_quat: Option<[f64; 4]>,
     /// Apply X-ray polarization factor (1 + cos^2(2*theta))/2 when true.
-    #[serde(default = "default_true")]
     pub polarized: bool,
     /// If true, interpret `zone_axis` in reciprocal space (a*, b*, c*); otherwise direct space (a, b, c).
-    #[serde(default)]
     pub zone_axis_reciprocal: bool,
-}
-
-fn default_laue_lmin() -> f64 {
-    0.5
-}
-fn default_laue_lmax() -> f64 {
-    2.5
-}
-fn default_laue_dmin() -> f64 {
-    0.6
-}
-fn default_detector_dist() -> f64 {
-    35.0
-}
-fn default_detector_size() -> f64 {
-    100.0
-}
-fn default_zone_axis() -> [f64; 3] {
-    [0.0, 0.0, 1.0]
-}
-fn default_max_hkl() -> i32 {
-    12
 }
 
 impl Default for LaueParams {
     fn default() -> Self {
         Self {
-            mode: LaueDetectorMode::BackReflection,
+            mode: LaueDetectorMode::default(),
             lambda_min: 0.5,
             lambda_max: 2.5,
             d_min: 0.6,

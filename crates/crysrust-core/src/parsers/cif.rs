@@ -26,9 +26,8 @@ fn tokenize_cif(input: &str) -> Vec<String> {
     while line_idx < lines.len() {
         let line = lines[line_idx];
         // Semicolon multiline text block at column 0
-        if line.starts_with(';') {
-            let mut block = String::new();
-            block.push_str(&line[1..]);
+        if let Some(first_line) = line.strip_prefix(';') {
+            let mut block = first_line.to_owned();
             line_idx += 1;
             while line_idx < lines.len() && !lines[line_idx].starts_with(';') {
                 if !block.is_empty() {

@@ -492,9 +492,11 @@ pub fn build_scene_3d(
     })
 }
 
+pub type HullMesh = (Vec<[usize; 3]>, Vec<[usize; 2]>);
+
 /// Exact 3D convex hull for small point sets (coordination polyhedra, typically 4..16 vertices).
 /// Returns outward-oriented triangles and unique non-coplanar wireframe edges.
-pub fn convex_hull_3d(pts: &[Vec3]) -> Option<(Vec<[usize; 3]>, Vec<[usize; 2]>)> {
+pub fn convex_hull_3d(pts: &[Vec3]) -> Option<HullMesh> {
     let n = pts.len();
     if n < 4 {
         return None;

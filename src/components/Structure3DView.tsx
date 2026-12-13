@@ -23,14 +23,6 @@ interface Props {
   resetNonce?: number;
 }
 
-interface AxisScreenVec {
-  label: "a" | "b" | "c";
-  color: string;
-  x: number;
-  y: number;
-  z: number;
-}
-
 const DualColorBonds = React.memo(function DualColorBonds({ scene }: { scene: Scene3D }) {
   const segments = useMemo(() => {
     const up = new THREE.Vector3(0, 1, 0);

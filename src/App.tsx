@@ -42,9 +42,7 @@ import {
   buildDefaultLaueParams,
   buildDefaultSceneOptions,
   buildDefaultXrdParams,
-  FACTORY_LAUE,
-  FACTORY_POWDER_XRD,
-  FACTORY_STRUCTURE_3D,
+  cloneFactoryPreferences,
   loadPreferences,
   savePreferences,
   SECTION_LABELS,
@@ -261,18 +259,21 @@ export default function App() {
     }
   };
 
-  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const importStructureFile = async (file: File) => {
     try {
       const text = await file.text();
       const st = await parseStructure(text, file.name);
       registerImportedStructure(st, file.name);
     } catch (err) {
       setError(String(err));
-    } finally {
-      e.target.value = "";
     }
+  };
+
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await importStructureFile(file);
+    e.target.value = "";
   };
 
   // HTML5 drag-and-drop fallback for browser dev mode (non-Tauri)
@@ -316,13 +317,7 @@ export default function App() {
       setError(`Unsupported file type '.${ext}'. Please drop a .cif, .mcif, or .cmtx file.`);
       return;
     }
-    try {
-      const text = await file.text();
-      const st = await parseStructure(text, file.name);
-      registerImportedStructure(st, file.name);
-    } catch (err) {
-      setError(String(err));
-    }
+    await importStructureFile(file);
   };
 
   const handleExport = async (format: "cif" | "cmtx") => {
@@ -366,10 +361,10 @@ export default function App() {
     }
   };
 
-  const handleResetAll = () => {
-    applySectionFromPrefs(preferences, "3d");
-    applySectionFromPrefs(preferences, "xrd");
-    applySectionFromPrefs(preferences, "laue");
+  const applyAllSections = (prefs: AppPreferences) => {
+    applySectionFromPrefs(prefs, "3d");
+    applySectionFromPrefs(prefs, "xrd");
+    applySectionFromPrefs(prefs, "laue");
     setResetNonce((n) => n + 1);
   };
 
@@ -390,46 +385,20 @@ export default function App() {
       next = {
         ...preferences,
         powderXrd: {
-          wavelength: xrdParams.wavelength,
-          wavelength_ka2: xrdParams.wavelength_ka2,
-          ka2_ratio: xrdParams.ka2_ratio,
-          two_theta_min: xrdParams.two_theta_min,
-          two_theta_max: xrdParams.two_theta_max,
-          step: xrdParams.step,
-          profile: xrdParams.profile,
-          eta: xrdParams.eta,
-          caglioti_u: xrdParams.caglioti_u,
-          caglioti_v: xrdParams.caglioti_v,
-          caglioti_w: xrdParams.caglioti_w,
-          march_dollase_r: xrdParams.march_dollase_r,
+          ...xrdParams,
           march_dollase_hkl: [...xrdParams.march_dollase_hkl],
-          monochromator_angle: xrdParams.monochromator_angle,
           axis: xrdAxis,
         },
       };
     } else {
+      // Save the Euler angles only. The quaternion is transient drag state.
+      const { orientation_quat: _quat, ...params } = laueParams;
       next = {
         ...preferences,
         laue: {
-          mode: laueParams.mode,
-          lambda_min: laueParams.lambda_min,
-          lambda_max: laueParams.lambda_max,
-          d_min: laueParams.d_min,
-          detector_distance_mm: laueParams.detector_distance_mm,
-          detector_width_mm: laueParams.detector_width_mm,
-          detector_height_mm: laueParams.detector_height_mm,
-          zone_axis: [...laueParams.zone_axis],
-          tilt_x_deg: laueParams.tilt_x_deg,
-          tilt_y_deg: laueParams.tilt_y_deg,
-          spin_z_deg: laueParams.spin_z_deg,
-          max_hkl: laueParams.max_hkl,
-          polarized: laueParams.polarized,
-          zone_axis_reciprocal: laueParams.zone_axis_reciprocal,
-          spotSize: laueDetectorDisplay.spotSize,
-          saturation: laueDetectorDisplay.saturation,
-          gamma: laueDetectorDisplay.gamma,
-          show000: laueDetectorDisplay.show000,
-          intensity000: laueDetectorDisplay.intensity000,
+          ...params,
+          zone_axis: [...params.zone_axis],
+          ...laueDetectorDisplay,
           showLabels: laueShowLabels,
           showStereogram: laueShowStereogram,
           stereogramOpacity: preferences.laue.stereogramOpacity,
@@ -446,32 +415,11 @@ export default function App() {
   };
 
   const handleRestoreFactoryCurrent = () => {
-    let next: AppPreferences;
-    if (activeTab === "3d") {
-      next = {
-        ...preferences,
-        structure3d: {
-          ...FACTORY_STRUCTURE_3D,
-          supercell: [...FACTORY_STRUCTURE_3D.supercell],
-        },
-      };
-    } else if (activeTab === "xrd") {
-      next = {
-        ...preferences,
-        powderXrd: {
-          ...FACTORY_POWDER_XRD,
-          march_dollase_hkl: [...FACTORY_POWDER_XRD.march_dollase_hkl],
-        },
-      };
-    } else {
-      next = {
-        ...preferences,
-        laue: {
-          ...FACTORY_LAUE,
-          zone_axis: [...FACTORY_LAUE.zone_axis],
-        },
-      };
-    }
+    const defaults = cloneFactoryPreferences();
+    const next = { ...preferences };
+    if (activeTab === "3d") next.structure3d = defaults.structure3d;
+    else if (activeTab === "xrd") next.powderXrd = defaults.powderXrd;
+    else next.laue = defaults.laue;
 
     savePreferences(next);
     setPreferences(next);
@@ -484,28 +432,11 @@ export default function App() {
   };
 
   const handleRestoreFactoryAll = () => {
-    const next: AppPreferences = {
-      alwaysOnTop: preferences.alwaysOnTop,
-      structure3d: {
-        ...FACTORY_STRUCTURE_3D,
-        supercell: [...FACTORY_STRUCTURE_3D.supercell],
-      },
-      powderXrd: {
-        ...FACTORY_POWDER_XRD,
-        march_dollase_hkl: [...FACTORY_POWDER_XRD.march_dollase_hkl],
-      },
-      laue: {
-        ...FACTORY_LAUE,
-        zone_axis: [...FACTORY_LAUE.zone_axis],
-      },
-    };
-
+    const next = cloneFactoryPreferences();
+    next.alwaysOnTop = preferences.alwaysOnTop;
     savePreferences(next);
     setPreferences(next);
-    applySectionFromPrefs(next, "3d");
-    applySectionFromPrefs(next, "xrd");
-    applySectionFromPrefs(next, "laue");
-    setResetNonce((n) => n + 1);
+    applyAllSections(next);
     setActiveModal(null);
     setNotice({
       title: "Factory Defaults Restored",
@@ -594,7 +525,7 @@ export default function App() {
             themeId={themeId}
             alwaysOnTop={preferences.alwaysOnTop}
             onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
-            onResetAll={handleResetAll}
+            onResetAll={() => applyAllSections(preferences)}
             onOpenHelp={() => setActiveModal("help")}
             onCheckUpdates={() => setActiveModal("update")}
             onReportIssue={() => handleOpenUrl(ISSUES_URL)}

@@ -91,17 +91,18 @@ export const PowderXRDView: React.FC<Props> = ({
     });
   }, [params.wavelength]);
 
-  useEffect(() => {
-    if (!resetNonce || resetNonce <= 0) return;
+  const resetPlot = () => {
     setSortKey("two_theta");
     setSortDir("asc");
     setPlotPercent(64);
+  };
+
+  useEffect(() => {
+    if (resetNonce && resetNonce > 0) resetPlot();
   }, [resetNonce]);
 
   const handleResetAll = () => {
-    setSortKey("two_theta");
-    setSortDir("asc");
-    setPlotPercent(64);
+    resetPlot();
     onReset();
   };
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { wheelValue } from "./wheelStep";
 
 interface WheelNumberInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type" | "onChange"> {
@@ -6,12 +7,6 @@ interface WheelNumberInputProps
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onWheelValue: (next: number) => void;
   wheelStep?: number;
-}
-
-function inferDecimals(step: number): number {
-  const s = step.toString();
-  const idx = s.indexOf(".");
-  return idx >= 0 ? s.length - idx - 1 : 0;
 }
 
 export const WheelNumberInput: React.FC<WheelNumberInputProps> = ({
@@ -45,8 +40,6 @@ export const WheelNumberInput: React.FC<WheelNumberInputProps> = ({
             ? cur.step
             : parseFloat(String(cur.step ?? ""));
       const baseStep = Number.isFinite(parsedStep) && parsedStep > 0 ? parsedStep : 1;
-      const deltaStep = e.shiftKey ? baseStep * 10 : baseStep;
-      const dir = e.deltaY < 0 ? 1 : -1;
 
       const parsedVal = typeof cur.value === "number" ? cur.value : parseFloat(cur.value);
       if (!Number.isFinite(parsedVal)) return;
@@ -56,9 +49,7 @@ export const WheelNumberInput: React.FC<WheelNumberInputProps> = ({
       const maxNum =
         cur.max !== undefined && cur.max !== "" ? Number(cur.max) : Infinity;
 
-      const clamped = Math.max(minNum, Math.min(maxNum, parsedVal + dir * deltaStep));
-      const decimals = inferDecimals(baseStep);
-      const rounded = Number(clamped.toFixed(decimals));
+      const rounded = wheelValue(e, parsedVal, baseStep, minNum, maxNum);
       if (rounded !== parsedVal) {
         cur.onWheelValue(rounded);
       }

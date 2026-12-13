@@ -21,6 +21,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_simulation_fields_keep_their_defaults() {
+        let scene: Scene3DOptions = serde_json::from_str("{}").unwrap();
+        let laue: LaueParams = serde_json::from_str("{}").unwrap();
+        let powder: PowderXRDParams = serde_json::from_str(r#"{"step":0.1}"#).unwrap();
+        let expected = PowderXRDParams {
+            step: 0.1,
+            wavelength_ka2: None,
+            ..Default::default()
+        };
+        assert_eq!(PowderXRDParams::default().wavelength_ka2, Some(1.544426));
+        assert_eq!(serde_json::json!(powder), serde_json::json!(expected));
+        assert_eq!(
+            serde_json::json!(scene),
+            serde_json::json!(Scene3DOptions::default())
+        );
+        assert_eq!(
+            serde_json::json!(laue),
+            serde_json::json!(LaueParams::default())
+        );
+    }
+
+    #[test]
     fn test_spacegroup_table_loaded() {
         assert!(spacegroups::total_space_groups() >= 500);
         let fd3m2 = spacegroups::find_space_group("F d -3 m :2", None).unwrap();

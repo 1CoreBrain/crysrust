@@ -151,58 +151,90 @@ fn cmd_get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+fn is_supported_link(url: &str) -> bool {
+    matches!(
+        url,
+        "https://github.com/1CoreBrain/crysrust"
+            | "https://github.com/1CoreBrain/crysrust/issues"
+            | "https://github.com/1CoreBrain/crysrust/releases"
+            | "https://github.com/sponsors/1CoreBrain"
+            | "https://ko-fi.com/onecorebrain"
+    ) || url
+        .strip_prefix("https://github.com/1CoreBrain/crysrust/releases/tag/")
+        .is_some_and(|tag| !tag.is_empty() && !tag.contains(char::is_control))
+}
+
 #[cfg(target_os = "windows")]
-fn open_url_windows(url: &str) -> Result<(), String> {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
+async fn open_url_windows(url: &str) -> Result<(), String> {
+    use windows::{core::HSTRING, Foundation::Uri, System::Launcher};
 
-    #[link(name = "shell32")]
-    extern "system" {
-        fn ShellExecuteW(
-            hwnd: isize,
-            lp_operation: *const u16,
-            lp_file: *const u16,
-            lp_parameters: *const u16,
-            lp_directory: *const u16,
-            n_show_cmd: i32,
-        ) -> isize;
+    // Let Windows activate the default browser. Launching Edge directly via
+    // ShellExecuteW can trigger a spurious elevation prompt in an existing session.
+    let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
+    let launched = Launcher::LaunchUriAsync(&uri)
+        .map_err(|e| e.to_string())?
+        .await
+        .map_err(|e| e.to_string())?;
+    if !launched {
+        return Err("Windows could not open the default browser.".into());
     }
-
-    let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
-    let target: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
-    // SW_SHOWNORMAL = 1
-    let res = unsafe {
-        ShellExecuteW(
-            0,
-            op.as_ptr(),
-            target.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-        )
-    };
-    if res > 32 {
-        Ok(())
-    } else {
-        Err(format!("ShellExecuteW failed with code {}", res))
-    }
+    Ok(())
 }
 
 #[tauri::command]
-fn cmd_open_external_url(url: String) -> Result<(), String> {
-    let allowed = url.starts_with("https://github.com/1CoreBrain/crysrust")
-        || url.starts_with("https://github.com/sponsors/1CoreBrain")
-        || url.starts_with("https://ko-fi.com/onecorebrain");
-    if !allowed {
-        return Err("Unsupported external URL".to_string());
+async fn cmd_open_external_url(url: String) -> Result<(), String> {
+    if !is_supported_link(&url) {
+        return Err("Unsupported external URL".into());
     }
     #[cfg(target_os = "windows")]
     {
-        open_url_windows(&url)
+        open_url_windows(&url).await
     }
     #[cfg(not(target_os = "windows"))]
     {
         open::that_detached(&url).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    #[test]
+    fn supports_menu_donations_and_releases() {
+        for url in [
+            "https://github.com/1CoreBrain/crysrust/issues",
+            "https://ko-fi.com/onecorebrain",
+            "https://github.com/sponsors/1CoreBrain",
+            "https://github.com/1CoreBrain/crysrust",
+            "https://github.com/1CoreBrain/crysrust/releases",
+            "https://github.com/1CoreBrain/crysrust/releases/tag/v0.2.3",
+        ] {
+            assert!(is_supported_link(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn rejects_unrelated_links_and_malformed_tags() {
+        for url in [
+            "file:///C:/example",
+            "http://ko-fi.com/onecorebrain",
+            "https://github.com/1CoreBrain/crysrust-other",
+            "https://github.com/sponsors/1CoreBrain2",
+            "https://ko-fi.com/onecorebrain2",
+            "https://github.com/1CoreBrain/crysrust/releases/tag/",
+            "https://github.com/1CoreBrain/crysrust/releases/tag/v1\0bad",
+        ] {
+            assert!(!is_supported_link(url), "{url}");
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "opens the issues page in the desktop user's default browser"]
+    fn launch_issues_page() {
+        let url = "https://github.com/1CoreBrain/crysrust/issues";
+        tauri::async_runtime::block_on(cmd_open_external_url(url.into())).unwrap();
     }
 }
 

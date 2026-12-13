@@ -30,29 +30,12 @@ export const XRD_TARGET_PRESETS: XrdTargetPreset[] = [
   { id: "cr", label: "Cr Kα (2.2897 Å)", ka1: 2.2897, ka2: 2.29361 },
 ];
 
-export interface Structure3DDefaults {
-  supercell: [number, number, number];
-  bond_factor: number;
-  show_polyhedra: boolean;
+export interface Structure3DDefaults extends Omit<Scene3DOptions, "poly_min_coord"> {
   showCell: boolean;
   showBonds: boolean;
 }
 
-export interface PowderXRDDefaults {
-  wavelength: number;
-  wavelength_ka2: number | null;
-  ka2_ratio: number;
-  two_theta_min: number;
-  two_theta_max: number;
-  step: number;
-  profile: ProfileType;
-  eta: number;
-  caglioti_u: number;
-  caglioti_v: number;
-  caglioti_w: number;
-  march_dollase_r: number;
-  march_dollase_hkl: [number, number, number];
-  monochromator_angle: number;
+export interface PowderXRDDefaults extends PowderXRDParams {
   axis: AxisMode;
 }
 
@@ -64,26 +47,8 @@ export interface LaueDetectorDisplaySettings {
   intensity000: number; // % (e.g., 400)
 }
 
-export interface LaueDefaults {
-  mode: LaueDetectorMode;
-  lambda_min: number;
-  lambda_max: number;
-  d_min: number;
-  detector_distance_mm: number;
-  detector_width_mm: number;
-  detector_height_mm: number;
-  zone_axis: [number, number, number];
-  tilt_x_deg: number;
-  tilt_y_deg: number;
-  spin_z_deg: number;
-  max_hkl: number;
-  polarized: boolean;
-  zone_axis_reciprocal: boolean;
-  spotSize: number;
-  saturation: number;
-  gamma: number;
-  show000: boolean;
-  intensity000: number;
+export interface LaueDefaults
+  extends Omit<LaueParams, "orientation_quat">, LaueDetectorDisplaySettings {
   showLabels: boolean;
   showStereogram: boolean;
   stereogramOpacity: number;
@@ -149,19 +114,9 @@ export const FACTORY_LAUE: LaueDefaults = {
   stereogramOpacity: 0.36,
 };
 
-export const FACTORY_PREFERENCES: AppPreferences = {
-  alwaysOnTop: false,
-  structure3d: { ...FACTORY_STRUCTURE_3D, supercell: [...FACTORY_STRUCTURE_3D.supercell] },
-  powderXrd: {
-    ...FACTORY_POWDER_XRD,
-    march_dollase_hkl: [...FACTORY_POWDER_XRD.march_dollase_hkl],
-  },
-  laue: { ...FACTORY_LAUE, zone_axis: [...FACTORY_LAUE.zone_axis] },
-};
-
 export function cloneFactoryPreferences(): AppPreferences {
   return {
-    alwaysOnTop: FACTORY_PREFERENCES.alwaysOnTop,
+    alwaysOnTop: false,
     structure3d: { ...FACTORY_STRUCTURE_3D, supercell: [...FACTORY_STRUCTURE_3D.supercell] },
     powderXrd: {
       ...FACTORY_POWDER_XRD,
@@ -170,6 +125,8 @@ export function cloneFactoryPreferences(): AppPreferences {
     laue: { ...FACTORY_LAUE, zone_axis: [...FACTORY_LAUE.zone_axis] },
   };
 }
+
+export const FACTORY_PREFERENCES = cloneFactoryPreferences();
 
 export function detectXrdTargetId(wavelength: number): XrdTargetId {
   const match = XRD_TARGET_PRESETS.find((p) => Math.abs(p.ka1 - wavelength) < 1e-3);
@@ -383,22 +340,8 @@ export function buildDefaultSceneOptions(prefs: AppPreferences): Scene3DOptions 
 }
 
 export function buildDefaultXrdParams(prefs: AppPreferences): PowderXRDParams {
-  return {
-    wavelength: prefs.powderXrd.wavelength,
-    wavelength_ka2: prefs.powderXrd.wavelength_ka2,
-    ka2_ratio: prefs.powderXrd.ka2_ratio,
-    two_theta_min: prefs.powderXrd.two_theta_min,
-    two_theta_max: prefs.powderXrd.two_theta_max,
-    step: prefs.powderXrd.step,
-    profile: prefs.powderXrd.profile,
-    eta: prefs.powderXrd.eta,
-    caglioti_u: prefs.powderXrd.caglioti_u,
-    caglioti_v: prefs.powderXrd.caglioti_v,
-    caglioti_w: prefs.powderXrd.caglioti_w,
-    march_dollase_r: prefs.powderXrd.march_dollase_r,
-    march_dollase_hkl: [...prefs.powderXrd.march_dollase_hkl],
-    monochromator_angle: prefs.powderXrd.monochromator_angle,
-  };
+  const { axis: _axis, ...params } = prefs.powderXrd;
+  return { ...params, march_dollase_hkl: [...params.march_dollase_hkl] };
 }
 
 export function buildDefaultLaueParams(prefs: AppPreferences): LaueParams {
