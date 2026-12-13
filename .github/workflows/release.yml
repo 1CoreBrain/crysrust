@@ -168,6 +168,7 @@ jobs:
           gh release download "v${VERSION}" --dir oss_stage
 
           python3 - "$VERSION" <<'PY'
+          import concurrent.futures
           import json
           import os
           import sys
@@ -181,23 +182,26 @@ jobs:
           endpoint = os.environ["ALIYUN_OSS_ENDPOINT"].strip().removeprefix("https://").removeprefix("http://").rstrip("/")
 
           auth = oss2.Auth(ak, sk)
-          bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name)
+          bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name, connect_timeout=60)
 
           base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
 
-          # 1. Upload all downloaded release assets (skipping raw latest.json which we rewrite below)
-          stage_files = sorted(os.listdir("oss_stage"))
-          for filename in stage_files:
-              if filename == "latest.json":
-                  continue
-              local_file = os.path.join("oss_stage", filename)
-              if not os.path.isfile(local_file):
-                  continue
-              object_key = f"crysrust/v{version}/{filename}"
-              print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}")
-              bucket.put_object_from_file(object_key, local_file)
+          # 1. Upload all downloaded release assets in parallel (skipping raw latest.json)
+          stage_files = [
+              fn for fn in sorted(os.listdir("oss_stage"))
+              if fn != "latest.json" and os.path.isfile(os.path.join("oss_stage", fn))
+          ]
 
-          # 2. Also upload stable always-latest installer links for direct download in China
+          def upload_one(filename: str) -> None:
+              local_file = os.path.join("oss_stage", filename)
+              object_key = f"crysrust/v{version}/{filename}"
+              print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}", flush=True)
+              oss2.resumable_upload(bucket, object_key, local_file, num_threads=2)
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(upload_one, stage_files))
+
+          # 2. Server-side copy to stable always-latest installer links (instant inside OSS)
           stable_map = [
               (f"CrysRust_{version}_x64-setup.exe", "CrysRust-win-x64-setup.exe"),
               (f"CrysRust_{version}_x64_en-US.msi", "CrysRust-win-x64.msi"),
@@ -208,14 +212,18 @@ jobs:
               (f"CrysRust_{version}_amd64.AppImage", "CrysRust-linux-amd64.AppImage"),
           ]
           for src_name, stable_name in stable_map:
-              local_file = os.path.join("oss_stage", src_name)
-              if os.path.isfile(local_file):
+              if src_name in stage_files:
+                  src_key = f"crysrust/v{version}/{src_name}"
                   stable_key = f"crysrust/latest/{stable_name}"
-                  print(f"Uploading stable link {src_name} -> oss://{bucket_name}/{stable_key}")
-                  bucket.put_object_from_file(
+                  print(f"Copying {src_key} -> {stable_key}", flush=True)
+                  bucket.copy_object(
+                      bucket_name,
+                      src_key,
                       stable_key,
-                      local_file,
-                      headers={"Cache-Control": "no-cache, max-age=300"},
+                      headers={
+                          "x-oss-metadata-directive": "REPLACE",
+                          "Cache-Control": "no-cache, max-age=300",
+                      },
                   )
 
           # 3. Rewrite latest.json platform URLs to point to Aliyun OSS and upload
@@ -239,5 +247,5 @@ jobs:
                   "Cache-Control": "no-cache, max-age=60",
               },
           )
-          print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json")
+          print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json", flush=True)
           PY
