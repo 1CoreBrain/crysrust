@@ -153,7 +153,10 @@ fn cmd_get_app_version(app: tauri::AppHandle) -> String {
 
 #[tauri::command]
 fn cmd_open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://github.com/1CoreBrain/crysrust") {
+    let allowed = url.starts_with("https://github.com/1CoreBrain/crysrust")
+        || url.starts_with("https://github.com/sponsors/1CoreBrain")
+        || url.starts_with("https://ko-fi.com/onecorebrain");
+    if !allowed {
         return Err("Unsupported external URL".to_string());
     }
     #[cfg(target_os = "windows")]

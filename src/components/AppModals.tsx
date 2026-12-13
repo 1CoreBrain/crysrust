@@ -3,9 +3,11 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Coffee,
   Copy,
   Download,
   ExternalLink,
+  Heart,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -19,6 +21,8 @@ import type { ThemeId } from "../types/theme";
 const REPO_URL = "https://github.com/1CoreBrain/crysrust";
 const RELEASES_URL = "https://github.com/1CoreBrain/crysrust/releases";
 const LATEST_RELEASE_API = "https://api.github.com/repos/1CoreBrain/crysrust/releases/latest";
+const KOFI_URL = "https://ko-fi.com/onecorebrain";
+const GITHUB_SPONSORS_URL = "https://github.com/sponsors/1CoreBrain";
 
 const ModalShell: React.FC<{
   title: string;
@@ -603,6 +607,77 @@ export const AboutModal: React.FC<{
           <li>98-element International Tables (IT92) Cromer–Mann X-ray scattering factors</li>
           <li>Runs 100% offline locally; update checks only run when manually requested</li>
         </ul>
+      </div>
+    </ModalShell>
+  );
+};
+
+/* =========================================================================
+ * Support / Donate Modal
+ * ========================================================================= */
+
+export const SupportModal: React.FC<{
+  onClose: () => void;
+  onOpenUrl: (url: string) => void;
+}> = ({ onClose, onOpenUrl }) => {
+  return (
+    <ModalShell
+      title="Support CrysRust"
+      subtitle="CrysRust is free, open-source, and runs 100% offline"
+      onClose={onClose}
+      footer={
+        <button type="button" className="btn primary" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      <p className="support-intro">
+        Donations are completely optional and help support ongoing crystallography features and
+        release mirror hosting. Thank you for using CrysRust!
+      </p>
+
+      <div className="help-section">
+        <h3>International</h3>
+        <div className="support-links">
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => onOpenUrl(KOFI_URL)}
+          >
+            <Coffee size={14} /> Support on Ko-fi
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onOpenUrl(GITHUB_SPONSORS_URL)}
+          >
+            <Heart size={14} /> GitHub Sponsors
+          </button>
+        </div>
+      </div>
+
+      <div className="help-section">
+        <h3>Mainland China (WeChat Pay / Alipay)</h3>
+        <div className="support-qr-grid">
+          <div className="support-qr-card">
+            <img
+              src="/donate/wechat.png"
+              alt="WeChat Pay QR Code"
+              className="support-qr-img"
+              draggable={false}
+            />
+            <div className="support-qr-label">WeChat Pay · 微信支付</div>
+          </div>
+          <div className="support-qr-card">
+            <img
+              src="/donate/alipay.png"
+              alt="Alipay QR Code"
+              className="support-qr-img"
+              draggable={false}
+            />
+            <div className="support-qr-label">Alipay · 支付宝</div>
+          </div>
+        </div>
       </div>
     </ModalShell>
   );

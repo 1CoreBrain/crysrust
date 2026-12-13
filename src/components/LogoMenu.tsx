@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
+  Heart,
   HelpCircle,
   Info,
   Pin,
@@ -18,6 +19,7 @@ interface LogoMenuProps {
   onOpenHelp: () => void;
   onCheckUpdates: () => void;
   onReportIssue: () => void;
+  onOpenSupport: () => void;
   onOpenAbout: () => void;
   onLogoMouseDown?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }
@@ -30,6 +32,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
   onOpenHelp,
   onCheckUpdates,
   onReportIssue,
+  onOpenSupport,
   onOpenAbout,
   onLogoMouseDown,
 }) => {
@@ -248,6 +251,16 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
           </button>
 
           <div className="logo-menu-divider" role="separator" />
+
+          <button
+            type="button"
+            className="logo-menu-item"
+            role="menuitem"
+            onClick={() => runAction(onOpenSupport)}
+          >
+            <Heart size={14} className="logo-menu-icon" />
+            <span className="logo-menu-label">Support CrysRust</span>
+          </button>
 
           <button
             type="button"

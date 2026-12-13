@@ -20,6 +20,7 @@ import {
   FactoryDefaultsModal,
   HelpModal,
   NoticeModal,
+  SupportModal,
   UpdateModal,
 } from "./components/AppModals";
 import { LaueView } from "./components/LaueView";
@@ -54,7 +55,7 @@ import {
 } from "./types/preferences";
 import { THEME_LIST, THEMES, type ThemeId } from "./types/theme";
 
-type ActiveModal = "help" | "update" | "about" | "factory-defaults" | null;
+type ActiveModal = "help" | "update" | "support" | "about" | "factory-defaults" | null;
 
 interface NoticeState {
   title: string;
@@ -597,6 +598,7 @@ export default function App() {
             onOpenHelp={() => setActiveModal("help")}
             onCheckUpdates={() => setActiveModal("update")}
             onReportIssue={() => handleOpenUrl(ISSUES_URL)}
+            onOpenSupport={() => setActiveModal("support")}
             onOpenAbout={() => setActiveModal("about")}
           />
           <div className="brand-text">
@@ -835,6 +837,12 @@ export default function App() {
           onRestoreCurrent={handleRestoreFactoryCurrent}
           onRestoreAll={handleRestoreFactoryAll}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+      {activeModal === "support" && (
+        <SupportModal
+          onClose={() => setActiveModal(null)}
+          onOpenUrl={handleOpenUrl}
         />
       )}
       {activeModal === "about" && (

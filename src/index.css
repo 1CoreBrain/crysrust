@@ -1208,5 +1208,56 @@ input[type="number"].slider-num-input {
   color: var(--muted);
 }
 
+/* =========================================================================
+ * Support / Donate Modal
+ * ========================================================================= */
+
+.support-intro {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.support-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.support-qr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.support-qr-card {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.support-qr-img {
+  width: 156px;
+  height: 156px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  object-fit: contain;
+  display: block;
+}
+
+.support-qr-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+
 
 
