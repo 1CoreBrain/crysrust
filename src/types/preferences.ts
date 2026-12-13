@@ -10,12 +10,6 @@ export type AppTab = "3d" | "xrd" | "laue";
 export type XrdTargetId = "cu" | "mo" | "co" | "cr" | "custom";
 export type AxisMode = "two_theta" | "d_spacing" | "q";
 
-export const SECTION_LABELS: Record<AppTab, string> = {
-  "3d": "3D Structure",
-  xrd: "Powder XRD",
-  laue: "Single-Crystal Laue",
-};
-
 export interface XrdTargetPreset {
   id: Exclude<XrdTargetId, "custom">;
   label: string;

@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, Line } from "@react-three/drei";
@@ -497,6 +498,7 @@ export const Structure3DView: React.FC<Props> = ({
   resetNonce,
 }) => {
   const [hoveredAtom, setHoveredAtom] = useState<ExpandedAtom | null>(null);
+  const { t } = useLanguage();
   const [cameraCmd, setCameraCmd] = useState<CameraCommand | null>(null);
   const axisOverlayRef = useRef<SVGSVGElement | null>(null);
 
@@ -513,7 +515,7 @@ export const Structure3DView: React.FC<Props> = ({
   if (!scene) {
     return (
       <div className="viewport" style={{ padding: 24 }}>
-        Loading 3D crystal structure...
+        {t.loading}
       </div>
     );
   }
@@ -601,14 +603,14 @@ export const Structure3DView: React.FC<Props> = ({
         <div className="hud-overlay">
           {hoveredAtom ? (
             <div>
-              <strong>{hoveredAtom.label}</strong> ({hoveredAtom.element}) &nbsp;|&nbsp; fract:{" "}
-              ({hoveredAtom.fract.map((v) => v.toFixed(3)).join(", ")}) &nbsp;|&nbsp; occ:{" "}
+              <strong>{hoveredAtom.label}</strong> ({hoveredAtom.element}) &nbsp;|&nbsp; {t.fractional}{" "}
+              ({hoveredAtom.fract.map((v) => v.toFixed(3)).join(", ")}) &nbsp;|&nbsp; {t.occupancy}{" "}
               {hoveredAtom.occupancy.toFixed(2)}
             </div>
           ) : (
             <div>
-              {scene.formula} &nbsp;|&nbsp; {scene.atoms.length} atoms &nbsp;|&nbsp;{" "}
-              {scene.bonds.length} bonds &nbsp;|&nbsp; {scene.polyhedra.length} polyhedra
+              {scene.formula} &nbsp;|&nbsp; {scene.atoms.length} {t.atoms} &nbsp;|&nbsp;{" "}
+              {scene.bonds.length} {t.bonds} &nbsp;|&nbsp; {scene.polyhedra.length} {t.polyhedra}
             </div>
           )}
         </div>
@@ -617,20 +619,20 @@ export const Structure3DView: React.FC<Props> = ({
       <div className="control-drawer">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div className="section-title" style={{ margin: 0 }}>
-            3D Controls
+            {t.controls3d}
           </div>
           <button
             className="btn"
             style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
             onClick={handleResetAll}
-            title="Reset 3D view and display options"
+            title={t.reset3d}
           >
-            <RotateCcw size={12} /> Reset
+            <RotateCcw size={12} /> {t.reset}
           </button>
         </div>
 
         <div>
-          <div className="section-title">View Direction [uvw]</div>
+          <div className="section-title">{t.view}</div>
           <div className="grid-2">
             {(
               [
@@ -657,7 +659,7 @@ export const Structure3DView: React.FC<Props> = ({
         </div>
 
         <div>
-          <div className="section-title">Supercell (a × b × c)</div>
+          <div className="section-title">{t.supercell}</div>
           <div className="grid-3">
             {[0, 1, 2].map((axis) => (
               <WheelNumberInput
@@ -691,7 +693,7 @@ export const Structure3DView: React.FC<Props> = ({
         </div>
 
         <SliderInput
-          label="Bond Distance Factor"
+          label={t.bondFactor}
           value={options.bond_factor}
           min={0.8}
           max={1.5}
@@ -703,7 +705,7 @@ export const Structure3DView: React.FC<Props> = ({
 
         <div className="field">
           <label>
-            <span>Show Unit Cell</span>
+            <span>{t.showCell}</span>
             <input
               type="checkbox"
               checked={showCell}
@@ -711,7 +713,7 @@ export const Structure3DView: React.FC<Props> = ({
             />
           </label>
           <label>
-            <span>Show Bonds</span>
+            <span>{t.showBonds}</span>
             <input
               type="checkbox"
               checked={showBonds}
@@ -719,7 +721,7 @@ export const Structure3DView: React.FC<Props> = ({
             />
           </label>
           <label>
-            <span>Coordination Polyhedra</span>
+            <span>{t.showPolyhedra}</span>
             <input
               type="checkbox"
               checked={options.show_polyhedra}
@@ -732,10 +734,10 @@ export const Structure3DView: React.FC<Props> = ({
 
         <div className="drawer-footer">
           <button type="button" className="btn" onClick={onSetDefault}>
-            Set Default
+            {t.setDefault}
           </button>
           <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
-            Factory Defaults
+            {t.factory}
           </button>
         </div>
       </div>

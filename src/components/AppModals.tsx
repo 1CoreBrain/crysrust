@@ -1,3 +1,5 @@
+import { useLanguage } from "../i18n";
+import { localizeError } from "../i18n/data";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
@@ -31,6 +33,7 @@ const ModalShell: React.FC<{
   footer?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ title, subtitle, onClose, footer, children }) => {
+  const { t } = useLanguage();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -63,8 +66,8 @@ const ModalShell: React.FC<{
             type="button"
             className="modal-close-btn"
             onClick={onClose}
-            aria-label="Close modal"
-            title="Close"
+            aria-label={t.closeModal}
+            title={t.close}
           >
             <X size={16} />
           </button>
@@ -81,85 +84,71 @@ const ModalShell: React.FC<{
  * ========================================================================= */
 
 export const HelpModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const { t } = useLanguage();
   return (
     <ModalShell
-      title="Help & Controls"
-      subtitle="Quick reference for 3D Structure, Powder XRD, Single-Crystal Laue, and file formats"
+      title={t.help}
+      subtitle={t.helpIntro}
       onClose={onClose}
       footer={
         <button type="button" className="btn primary" onClick={onClose}>
-          Got It
+          {t.gotIt}
         </button>
       }
     >
       <div className="help-section">
-        <h3>3D Structure Viewer</h3>
+        <h3>{t.viewer}</h3>
         <div className="help-grid">
-          <span className="kbd">Left-Drag</span>
-          <span>Unrestricted 3D quaternion rotation with smooth damping</span>
-          <span className="kbd">Scroll Wheel</span>
-          <span>Zoom in and out around the crystal</span>
-          <span className="kbd">Right-Drag</span>
-          <span>Pan camera view</span>
-          <span className="kbd">Hover Atom</span>
-          <span>Inspect element symbol and site label</span>
-          <span className="kbd">Side Controls</span>
-          <span>
-            Toggle unit cell wireframe, bonds, coordination polyhedra, supercell{" "}
-            <code>a × b × c</code>, and <code>[100] / [010] / [001] / [111]</code> view presets
-          </span>
+          <span className="kbd">{t.leftDrag}</span>
+          <span>{t.rotateHelp}</span>
+          <span className="kbd">{t.scroll}</span>
+          <span>{t.zoomHelp}</span>
+          <span className="kbd">{t.rightDrag}</span>
+          <span>{t.panHelp}</span>
+          <span className="kbd">{t.hover}</span>
+          <span>{t.hoverHelp}</span>
+          <span className="kbd">{t.side}</span>
+          <span>{t.sideHelp}</span>
         </div>
       </div>
 
       <div className="help-section">
-        <h3>Powder XRD Simulator</h3>
+        <h3>{t.powderHelp}</h3>
         <div className="help-grid">
-          <span className="kbd">Axis Toggle</span>
-          <span>
-            Switch between <code>2θ (°)</code>, <code>d-spacing (Å)</code>, and <code>Q (Å⁻¹)</code>
-          </span>
-          <span className="kbd">X-Ray Source</span>
-          <span>
-            Select Cu / Mo / Co / Cr Kα presets or enter a custom wavelength and Kα2/Kα1 ratio
-          </span>
-          <span className="kbd">Profile &amp; Texture</span>
-          <span>Pseudo-Voigt, Gaussian, or Lorentzian + March–Dollase preferred orientation</span>
-          <span className="kbd">Peak Table</span>
-          <span>Click any column header to sort; drag the horizontal grip bar to resize the plot</span>
+          <span className="kbd">{t.axis}</span>
+          <span>{t.axisHelp}</span>
+          <span className="kbd">{t.xray}</span>
+          <span>{t.sourceHelp}</span>
+          <span className="kbd">{t.texture}</span>
+          <span>{t.textureHelp}</span>
+          <span className="kbd">{t.peakTable}</span>
+          <span>{t.peakHelp}</span>
         </div>
       </div>
 
       <div className="help-section">
-        <h3>Single-Crystal Laue Simulator</h3>
+        <h3>{t.laueHelp}</h3>
         <div className="help-grid">
-          <span className="kbd">Left-Drag</span>
-          <span>
-            1:1 cursor-tracking 3D quaternion rotation on the detector or inside the Mini Stereogram
-          </span>
-          <span className="kbd">Scroll Wheel</span>
-          <span>Adjust detector Camera Length (mm) directly on the pattern</span>
-          <span className="kbd">Shift / Right-Drag</span>
-          <span>Spin the crystal smoothly around the incident X-ray beam axis</span>
-          <span className="kbd">Detector Modes</span>
-          <span>
-            Switch Back-Reflection vs. Transmission; align along direct <code>[u v w]</code> or
-            reciprocal <code>(h k l)*</code> zone axes
-          </span>
+          <span className="kbd">{t.leftDrag}</span>
+          <span>{t.dragHelp}</span>
+          <span className="kbd">{t.scroll}</span>
+          <span>{t.lengthHelp}</span>
+          <span className="kbd">{t.shift}</span>
+          <span>{t.spinHelp}</span>
+          <span className="kbd">{t.modes}</span>
+          <span>{t.modesHelp}</span>
         </div>
       </div>
 
       <div className="help-section">
-        <h3>Files &amp; Logo Menu</h3>
+        <h3>{t.filesHelp}</h3>
         <div className="help-grid">
           <span className="kbd">.CIF / .MCIF / .CMTX</span>
-          <span>
-            Import from the sidebar or drag &amp; drop a structure file directly onto the window;
-            export CIF or CMTX from the sidebar
-          </span>
-          <span className="kbd">Logo Left-Click</span>
-          <span>Open Always on Top, resets, Help, Updates, and About (or drag to move window)</span>
-          <span className="kbd">Logo Right-Click</span>
-          <span>Quick shrink tactile feedback without opening the menu</span>
+          <span>{t.importHelp}</span>
+          <span className="kbd">{t.logoLeft}</span>
+          <span>{t.logoHelp}</span>
+          <span className="kbd">{t.logoRight}</span>
+          <span>{t.logoRightHelp}</span>
         </div>
       </div>
     </ModalShell>
@@ -202,6 +191,7 @@ export const UpdateModal: React.FC<{
   onClose: () => void;
   onOpenUrl: (url: string) => void;
 }> = ({ currentVersion, onClose, onOpenUrl }) => {
+  const { language, t } = useLanguage();
   const [status, setStatus] = useState<
     "checking" | "up-to-date" | "update-available" | "downloading" | "installing" | "error"
   >("checking");
@@ -314,15 +304,15 @@ export const UpdateModal: React.FC<{
 
   return (
     <ModalShell
-      title="Check for Updates"
-      subtitle={`Installed version: v${currentVersion.replace(/^v/i, "")}`}
+      title={t.updates}
+      subtitle={`${t.installed}${currentVersion.replace(/^v/i, "")}`}
       onClose={() => {
         if (!busy) onClose();
       }}
       footer={
         <>
           <button type="button" className="btn" onClick={runCheck} disabled={busy}>
-            <RefreshCw size={13} /> Check Again
+            <RefreshCw size={13} /> {t.checkAgain}
           </button>
           {status === "update-available" && nativeUpdate ? (
             <>
@@ -338,7 +328,7 @@ export const UpdateModal: React.FC<{
                 className="btn primary"
                 onClick={handleInstallUpdate}
               >
-                <Download size={13} /> Download &amp; Install
+                <Download size={13} /> {t.install}
               </button>
             </>
           ) : status === "update-available" && release?.html_url ? (
@@ -347,11 +337,11 @@ export const UpdateModal: React.FC<{
               className="btn primary"
               onClick={() => onOpenUrl(release.html_url)}
             >
-              <Download size={13} /> Download Release
+              <Download size={13} /> {t.download}
             </button>
           ) : (
             <button type="button" className="btn primary" onClick={onClose} disabled={busy}>
-              Close
+              {t.close}
             </button>
           )}
         </>
@@ -361,8 +351,8 @@ export const UpdateModal: React.FC<{
         <div className="status-card">
           <RefreshCw size={18} className="spin" />
           <div>
-            <div className="status-title">Checking for updates...</div>
-            <div className="status-sub">Connecting to update server</div>
+            <div className="status-title">{t.checking}</div>
+            <div className="status-sub">{t.connecting}</div>
           </div>
         </div>
       )}
@@ -372,12 +362,12 @@ export const UpdateModal: React.FC<{
           <CheckCircle2 size={18} />
           <div>
             <div className="status-title">
-              You're up to date (v{currentVersion.replace(/^v/i, "")})
+              {t.current}{currentVersion.replace(/^v/i, "")})
             </div>
             <div className="status-sub">
               {release?.tag_name
-                ? `Latest published release is ${release.tag_name}.`
-                : "You are running the latest version of CrysRust."}
+                ? t.latestRelease(release.tag_name)
+                : t.latest}
             </div>
           </div>
         </div>
@@ -389,13 +379,13 @@ export const UpdateModal: React.FC<{
             <Sparkles size={18} />
             <div>
               <div className="status-title">
-                Update available: v{(nativeUpdate?.version ?? release?.tag_name ?? "").replace(/^v/i, "")}
+                {t.available}{(nativeUpdate?.version ?? release?.tag_name ?? "").replace(/^v/i, "")}
               </div>
               <div className="status-sub">
                 {nativeUpdate
-                  ? "Ready to download, verify, and install inside CrysRust."
-                  : `${release?.name || `Release ${release?.tag_name}`} · Published ${
-                      release?.published_at ? new Date(release.published_at).toLocaleDateString() : ""
+                  ? t.ready
+                  : `${release?.name || `${t.release} ${release?.tag_name}`} · ${t.published} ${
+                      release?.published_at ? new Date(release.published_at).toLocaleDateString(language) : ""
                     }`}
               </div>
             </div>
@@ -417,13 +407,13 @@ export const UpdateModal: React.FC<{
             <div>
               <div className="status-title">
                 {status === "installing"
-                  ? "Installing update & restarting..."
-                  : `Downloading CrysRust v${nativeUpdate?.version ?? ""}...`}
+                  ? t.installing
+                  : `${t.downloading}${nativeUpdate?.version ?? ""}...`}
               </div>
               <div className="status-sub">
                 {status === "installing"
-                  ? "CrysRust will reopen automatically once installation completes."
-                  : "Signature will be verified automatically before installing."}
+                  ? t.reopen
+                  : t.verify}
               </div>
             </div>
           </div>
@@ -449,8 +439,8 @@ export const UpdateModal: React.FC<{
           <div className="status-card danger">
             <AlertCircle size={18} />
             <div>
-              <div className="status-title">Unable to check or install update</div>
-              <div className="status-sub">{errorMsg || "Network request failed."}</div>
+              <div className="status-title">{t.updateFailed}</div>
+              <div className="status-sub">{errorMsg ? localizeError(language, errorMsg) : t.networkError}</div>
             </div>
           </div>
           <button
@@ -459,7 +449,7 @@ export const UpdateModal: React.FC<{
             style={{ alignSelf: "flex-start" }}
             onClick={() => onOpenUrl(RELEASES_URL)}
           >
-            <ExternalLink size={13} /> Open GitHub Releases
+            <ExternalLink size={13} /> {t.releases}
           </button>
         </div>
       )}
@@ -477,21 +467,22 @@ export const FactoryDefaultsModal: React.FC<{
   onRestoreAll: () => void;
   onClose: () => void;
 }> = ({ sectionLabel, onRestoreCurrent, onRestoreAll, onClose }) => {
+  const { t } = useLanguage();
   return (
     <ModalShell
-      title="Restore Factory Defaults"
-      subtitle="Choose which section defaults and current settings to restore"
+      title={t.restore}
+      subtitle={t.chooseRestore}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn" onClick={onClose}>
-            Cancel
+            {t.cancel}
           </button>
           <button type="button" className="btn" onClick={onRestoreCurrent}>
-            <RotateCcw size={13} /> Current Section
+            <RotateCcw size={13} /> {t.currentSection}
           </button>
           <button type="button" className="btn primary" onClick={onRestoreAll}>
-            <RotateCcw size={13} /> All Sections
+            <RotateCcw size={13} /> {t.allSections}
           </button>
         </>
       }
@@ -499,10 +490,9 @@ export const FactoryDefaultsModal: React.FC<{
       <div className="status-card">
         <RotateCcw size={18} />
         <div>
-          <div className="status-title">Restore factory default values?</div>
+          <div className="status-title">{t.restoreQuestion}</div>
           <div className="status-sub">
-            Restore factory defaults for <strong>{sectionLabel}</strong> only, or for{" "}
-            <strong>all sections</strong> (3D Structure, Powder XRD, and Single-Crystal Laue).
+            {t.restoreScope(sectionLabel)}
           </div>
         </div>
       </div>
@@ -519,13 +509,14 @@ export const NoticeModal: React.FC<{
   message: string;
   onClose: () => void;
 }> = ({ title, message, onClose }) => {
+  const { t } = useLanguage();
   return (
     <ModalShell
       title={title}
       onClose={onClose}
       footer={
         <button type="button" className="btn primary" onClick={onClose}>
-          OK
+          {t.ok}
         </button>
       }
     >
@@ -550,6 +541,7 @@ export const AboutModal: React.FC<{
   onClose: () => void;
   onOpenUrl: (url: string) => void;
 }> = ({ themeId, version, onClose, onOpenUrl }) => {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const cleanVersion = version.replace(/^v/i, "");
 
@@ -566,16 +558,16 @@ export const AboutModal: React.FC<{
 
   return (
     <ModalShell
-      title="About CrysRust"
+      title={t.about}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn" onClick={handleCopyVersion}>
             {copied ? <Check size={13} /> : <Copy size={13} />}
-            {copied ? "Copied!" : "Copy Version Info"}
+            {copied ? t.copied : t.copyVersion}
           </button>
           <button type="button" className="btn primary" onClick={() => onOpenUrl(REPO_URL)}>
-            <ExternalLink size={13} /> GitHub Repository
+            <ExternalLink size={13} /> {t.repo}
           </button>
         </>
       }
@@ -590,22 +582,19 @@ export const AboutModal: React.FC<{
         <div>
           <div className="about-title">CrysRust</div>
           <div className="about-sub">
-            v{cleanVersion} · Crystallography &amp; Diffraction Studio
+            v{cleanVersion} · {t.studio}
           </div>
-          <div className="about-badge">MIT License · Independent Open-Source Project</div>
+          <div className="about-badge">{t.license}</div>
         </div>
       </div>
 
       <div className="help-section">
-        <h3>Scientific Data &amp; Engine</h3>
+        <h3>{t.science}</h3>
         <ul className="about-list">
-          <li>
-            Pure-Rust crystallography engine (<code>crysrust-core</code>) with IUCr CIF and CMTX
-            parsers/exporters
-          </li>
-          <li>Embedded 564-entry IUCr 230 space-group table (all Hall/H–M settings &amp; origins)</li>
-          <li>98-element International Tables (IT92) Cromer–Mann X-ray scattering factors</li>
-          <li>Runs 100% offline locally; update checks only run when manually requested</li>
+          <li>{t.engine}</li>
+          <li>{t.groups}</li>
+          <li>{t.factors}</li>
+          <li>{t.offline}</li>
         </ul>
       </div>
     </ModalShell>
@@ -620,6 +609,7 @@ export const SupportModal: React.FC<{
   onClose: () => void;
   onOpenUrl: (url: string) => void;
 }> = ({ onClose, onOpenUrl }) => {
+  const { t } = useLanguage();
   const [copiedKey, setCopiedKey] = useState<"kofi" | "github" | null>(null);
   const [chinaExpanded, setChinaExpanded] = useState(false);
 
@@ -637,22 +627,21 @@ export const SupportModal: React.FC<{
 
   return (
     <ModalShell
-      title="Support CrysRust"
-      subtitle="CrysRust is free, open-source, and runs 100% offline"
+      title={t.support}
+      subtitle={t.free}
       onClose={onClose}
       footer={
         <button type="button" className="btn primary" onClick={onClose}>
-          Close
+          {t.close}
         </button>
       }
     >
       <p className="support-intro">
-        Donations are completely optional and help support ongoing crystallography features and
-        release mirror hosting. Thank you for using CrysRust!
+        {t.donations}
       </p>
 
       <div className="help-section">
-        <h3>International</h3>
+        <h3>{t.international}</h3>
         <div className="support-links">
           <div className="support-link-group">
             <button
@@ -660,14 +649,14 @@ export const SupportModal: React.FC<{
               className="btn primary"
               onClick={() => onOpenUrl(KOFI_URL)}
             >
-              <Coffee size={14} /> Support on Ko-fi
+              <Coffee size={14} /> {t.kofi}
             </button>
             <button
               type="button"
               className="btn support-copy-btn"
               onClick={() => handleCopy("kofi", KOFI_URL)}
-              title={copiedKey === "kofi" ? "Copied!" : "Copy Ko-fi link"}
-              aria-label="Copy Ko-fi link"
+              title={copiedKey === "kofi" ? t.copied : t.copyKofi}
+              aria-label={t.copyKofi}
             >
               {copiedKey === "kofi" ? <Check size={13} /> : <Copy size={13} />}
             </button>
@@ -684,8 +673,8 @@ export const SupportModal: React.FC<{
               type="button"
               className="btn support-copy-btn"
               onClick={() => handleCopy("github", GITHUB_SPONSORS_URL)}
-              title={copiedKey === "github" ? "Copied!" : "Copy GitHub Sponsors link"}
-              aria-label="Copy GitHub Sponsors link"
+              title={copiedKey === "github" ? t.copied : t.copySponsors}
+              aria-label={t.copySponsors}
             >
               {copiedKey === "github" ? <Check size={13} /> : <Copy size={13} />}
             </button>
@@ -706,27 +695,27 @@ export const SupportModal: React.FC<{
           >
             ▸
           </span>
-          <span>China Mainland (WeChat Pay / Alipay)</span>
+          <span>{t.mainland}</span>
         </button>
         {chinaExpanded && (
           <div className="support-qr-grid" style={{ marginTop: 10 }}>
             <div className="support-qr-card">
               <img
                 src="/donate/wechat.png"
-                alt="WeChat Pay QR Code"
+                alt={t.wechatCode}
                 className="support-qr-img"
                 draggable={false}
               />
-              <div className="support-qr-label">WeChat Pay · 微信支付</div>
+              <div className="support-qr-label">{t.wechat}</div>
             </div>
             <div className="support-qr-card">
               <img
                 src="/donate/alipay.png"
-                alt="Alipay QR Code"
+                alt={t.alipayCode}
                 className="support-qr-img"
                 draggable={false}
               />
-              <div className="support-qr-label">Alipay · 支付宝</div>
+              <div className="support-qr-label">{t.alipay}</div>
             </div>
           </div>
         )}

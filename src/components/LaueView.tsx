@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight, Compass, RotateCcw, X } from "lucide-react";
 import * as THREE from "three";
@@ -109,6 +110,7 @@ const MiniStereogram: React.FC<{
   onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
   onClose: () => void;
 }> = ({ axes, isDragging, theme, bodyOpacity, onMouseDown, onClose }) => {
+  const { t } = useLanguage();
   const [a, b, c] = axes;
   const size = 152;
   const cx = size / 2;
@@ -169,7 +171,7 @@ const MiniStereogram: React.FC<{
           fontWeight: 600,
         }}
       >
-        <span>Mini Stereogram</span>
+        <span>{t.mini}</span>
         <button
           onClick={onClose}
           style={{
@@ -180,7 +182,7 @@ const MiniStereogram: React.FC<{
             padding: 0,
             display: "flex",
           }}
-          title="Hide Mini Stereogram"
+          title={t.hideMini}
         >
           <X size={13} />
         </button>
@@ -258,6 +260,7 @@ export const LaueView: React.FC<Props> = ({
   onOpenFactoryDefaults,
   theme,
 }) => {
+  const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSpot, setHoveredSpot] = useState<LaueSpot | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -634,9 +637,9 @@ export const LaueView: React.FC<Props> = ({
               fontSize: 11.5,
             }}
             onClick={() => onChangeShowStereogram(true)}
-            title="Show Mini Stereogram"
+            title={t.showMini}
           >
-            <Compass size={13} /> Stereogram
+            <Compass size={13} /> {t.stereogram}
           </button>
         )}
 
@@ -651,7 +654,7 @@ export const LaueView: React.FC<Props> = ({
           {hoveredSpot ? (
             <div>
               <strong>({hoveredSpot.hkl.join(" ")})</strong>
-              {hoveredSpot.multiplicity > 1 ? ` [+${hoveredSpot.multiplicity - 1} harmonics]` : ""}
+              {hoveredSpot.multiplicity > 1 ? ` [+${hoveredSpot.multiplicity - 1} ${t.harmonics}]` : ""}
               &nbsp;|&nbsp; λ = {hoveredSpot.wavelength.toFixed(3)} Å &nbsp;|&nbsp; d ={" "}
               {hoveredSpot.d_spacing.toFixed(3)} Å &nbsp;|&nbsp; 2θ ={" "}
               {hoveredSpot.two_theta.toFixed(2)}° &nbsp;|&nbsp; I ={" "}
@@ -659,10 +662,9 @@ export const LaueView: React.FC<Props> = ({
             </div>
           ) : (
             <div>
-              {params.mode === "back_reflection" ? "Back-Reflection" : "Transmission"} Laue
-              &nbsp;|&nbsp; {result?.spots.length ?? 0} spots &nbsp;|&nbsp; Cam:{" "}
-              {params.detector_distance_mm} mm &nbsp;|&nbsp; Drag: tilt • Shift/Right-drag: spin •
-              Wheel: cam length
+              {params.mode === "back_reflection" ? t.backReflection : t.transmission} Laue
+              &nbsp;|&nbsp; {result?.spots.length ?? 0} {t.spots} &nbsp;|&nbsp; {t.camera}{" "}
+              {params.detector_distance_mm} mm &nbsp;|&nbsp; {t.gestures}
             </div>
           )}
         </div>
@@ -672,26 +674,26 @@ export const LaueView: React.FC<Props> = ({
       <div className="control-drawer">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div className="section-title" style={{ margin: 0 }}>
-            Laue Controls
+            {t.laueControls}
           </div>
           <button
             className="btn"
             style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
             onClick={onReset}
-            title="Reset Laue orientation, instrument, and detector settings"
+            title={t.resetLaue}
           >
-            <RotateCcw size={12} /> Reset
+            <RotateCcw size={12} /> {t.reset}
           </button>
         </div>
 
         {/* Geometry Toggle */}
         <div className="field">
-          <label>Geometry</label>
+          <label>{t.geometry}</label>
           <div className="btn-row">
             {(
               [
-                ["back_reflection", "Back-Refl"],
-                ["transmission", "Transmission"],
+                ["back_reflection", t.backShort],
+                ["transmission", t.transmission],
               ] as [LaueDetectorMode, string][]
             ).map(([m, lbl]) => (
               <button
@@ -714,14 +716,14 @@ export const LaueView: React.FC<Props> = ({
             <span className={`accordion-chevron ${openSection === "direction" ? "open" : ""}`}>
               <ChevronRight size={14} />
             </span>
-            Direction
+            {t.direction}
           </button>
 
           <div className={`accordion-body ${openSection === "direction" ? "open" : ""}`}>
             <div className="accordion-inner">
               <div>
                 <div className="section-title" style={{ marginBottom: 6 }}>
-                  Zone Axis {params.zone_axis_reciprocal ? "(h k l)* Recip." : "[u v w] Direct"}
+                  {t.zone} {params.zone_axis_reciprocal ? t.reciprocal : t.direct}
                 </div>
                 <div className="grid-3" style={{ marginBottom: 6 }}>
                   {(
@@ -790,7 +792,7 @@ export const LaueView: React.FC<Props> = ({
               </div>
 
               <SliderInput
-                label="Tilt X"
+                label={t.tiltX}
                 value={params.tilt_x_deg}
                 min={-180}
                 max={180}
@@ -801,7 +803,7 @@ export const LaueView: React.FC<Props> = ({
               />
 
               <SliderInput
-                label="Tilt Y"
+                label={t.tiltY}
                 value={params.tilt_y_deg}
                 min={-180}
                 max={180}
@@ -812,7 +814,7 @@ export const LaueView: React.FC<Props> = ({
               />
 
               <SliderInput
-                label="Spin Z"
+                label={t.spinZ}
                 value={params.spin_z_deg}
                 min={-180}
                 max={180}
@@ -834,14 +836,14 @@ export const LaueView: React.FC<Props> = ({
             <span className={`accordion-chevron ${openSection === "instrument" ? "open" : ""}`}>
               <ChevronRight size={14} />
             </span>
-            Instrument (Laue)
+            {t.instrument}
           </button>
 
           <div className={`accordion-body ${openSection === "instrument" ? "open" : ""}`}>
             <div className="accordion-inner">
               <div className="grid-2">
                 <div className="field">
-                  <label>λ Min (Å)</label>
+                  <label>{t.lambdaMin}</label>
                   <WheelNumberInput
                     step={0.1}
                     min={0.1}
@@ -857,7 +859,7 @@ export const LaueView: React.FC<Props> = ({
                   />
                 </div>
                 <div className="field">
-                  <label>λ Max (Å)</label>
+                  <label>{t.lambdaMax}</label>
                   <WheelNumberInput
                     step={0.1}
                     min={0.5}
@@ -876,7 +878,7 @@ export const LaueView: React.FC<Props> = ({
 
               <div className="field">
                 <label>
-                  <span>Polarized radiation</span>
+                  <span>{t.polarized}</span>
                   <input
                     type="checkbox"
                     checked={params.polarized}
@@ -889,7 +891,7 @@ export const LaueView: React.FC<Props> = ({
 
               <div className="field">
                 <label>
-                  Min. d-Spacing (Å)
+                  {t.minSpacing}
                   <span className="val">{params.d_min.toFixed(2)} Å</span>
                 </label>
                 <div className="btn-row">
@@ -911,13 +913,13 @@ export const LaueView: React.FC<Props> = ({
                     style={{ flex: "0 0 auto", padding: "4px 8px", fontSize: 11 }}
                     onClick={() => onChangeParams({ ...params, d_min: 0.6 })}
                   >
-                    Reset
+                    {t.reset}
                   </button>
                 </div>
               </div>
 
               <SliderInput
-                label="Cam Length"
+                label={t.cameraLength}
                 value={params.detector_distance_mm}
                 min={15}
                 max={100}
@@ -945,13 +947,13 @@ export const LaueView: React.FC<Props> = ({
             <span className={`accordion-chevron ${openSection === "detector" ? "open" : ""}`}>
               <ChevronRight size={14} />
             </span>
-            Detector
+            {t.detector}
           </button>
 
           <div className={`accordion-body ${openSection === "detector" ? "open" : ""}`}>
             <div className="accordion-inner">
               <SliderInput
-                label="Spot Size"
+                label={t.spotSize}
                 value={detectorDisplay.spotSize}
                 min={0.4}
                 max={2.5}
@@ -967,7 +969,7 @@ export const LaueView: React.FC<Props> = ({
               />
 
               <SliderInput
-                label="Saturation"
+                label={t.saturation}
                 value={detectorDisplay.saturation}
                 min={5}
                 max={100}
@@ -982,7 +984,7 @@ export const LaueView: React.FC<Props> = ({
               />
 
               <SliderInput
-                label="Gamma"
+                label={t.gamma}
                 value={detectorDisplay.gamma}
                 min={0.3}
                 max={4.0}
@@ -998,7 +1000,7 @@ export const LaueView: React.FC<Props> = ({
 
               <div className="field">
                 <label>
-                  <span>Show 000 spot</span>
+                  <span>{t.show000}</span>
                   <input
                     type="checkbox"
                     checked={detectorDisplay.show000}
@@ -1012,7 +1014,7 @@ export const LaueView: React.FC<Props> = ({
                 </label>
                 {detectorDisplay.show000 && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 11, color: "var(--muted)" }}>Intensity (%):</span>
+                    <span style={{ fontSize: 11, color: "var(--muted)" }}>{t.intensity}</span>
                     <WheelNumberInput
                       min={20}
                       max={1000}
@@ -1037,7 +1039,7 @@ export const LaueView: React.FC<Props> = ({
 
               <div className="field">
                 <label>
-                  <span>Show Top (hkl) Labels</span>
+                  <span>{t.labels}</span>
                   <input
                     type="checkbox"
                     checked={showLabels}
@@ -1051,10 +1053,10 @@ export const LaueView: React.FC<Props> = ({
 
         <div className="drawer-footer">
           <button type="button" className="btn" onClick={onSetDefault}>
-            Set Default
+            {t.setDefault}
           </button>
           <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
-            Factory Defaults
+            {t.factory}
           </button>
         </div>
       </div>

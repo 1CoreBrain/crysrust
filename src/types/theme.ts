@@ -2,7 +2,6 @@ export type ThemeId = "nordic-light" | "obsidian-rust" | "alabaster-paper";
 
 export interface AppTheme {
   id: ThemeId;
-  label: string;
   isLight: boolean;
   swatch: string;
   canvasBg: string;
@@ -28,7 +27,6 @@ export interface AppTheme {
 export const THEMES: Record<ThemeId, AppTheme> = {
   "nordic-light": {
     id: "nordic-light",
-    label: "Nordic Light",
     isLight: true,
     swatch: "#2563eb",
     canvasBg: "#edf2f7",
@@ -52,7 +50,6 @@ export const THEMES: Record<ThemeId, AppTheme> = {
   },
   "obsidian-rust": {
     id: "obsidian-rust",
-    label: "Obsidian",
     isLight: false,
     swatch: "#f97316",
     canvasBg: "#0d0d10",
@@ -76,7 +73,6 @@ export const THEMES: Record<ThemeId, AppTheme> = {
   },
   "alabaster-paper": {
     id: "alabaster-paper",
-    label: "Alabaster",
     isLight: true,
     swatch: "#0d9488",
     canvasBg: "#ede8de",

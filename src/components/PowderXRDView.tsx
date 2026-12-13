@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "../types/crystal";
@@ -34,6 +35,7 @@ export const PowderXRDView: React.FC<Props> = ({
   theme,
   resetNonce,
 }) => {
+  const { t } = useLanguage();
   const [hoveredPeak, setHoveredPeak] = useState<PowderPeak | null>(null);
   const [sourceMode, setSourceMode] = useState<string>(() =>
     detectXrdTargetId(params.wavelength)
@@ -247,9 +249,9 @@ export const PowderXRDView: React.FC<Props> = ({
 
   const axisLabel =
     axis === "two_theta"
-      ? "2θ (degrees)"
+      ? t.degrees
       : axis === "d_spacing"
-        ? "d-spacing (Å)"
+        ? t.spacing
         : "Q (Å⁻¹)";
 
   const handleSourceChange = (id: string) => {
@@ -303,9 +305,9 @@ export const PowderXRDView: React.FC<Props> = ({
             }}
           >
             <div style={{ fontWeight: 600 }}>
-              Simulated Powder XRD Pattern &nbsp;
+              {t.pattern} &nbsp;
               <span style={{ color: "var(--muted)", fontWeight: 400 }}>
-                (λ = {params.wavelength.toFixed(4)} Å • {ka1Peaks.length} reflections)
+                (λ = {params.wavelength.toFixed(4)} Å • {ka1Peaks.length} {t.reflections})
               </span>
             </div>
             <div className="btn-row" style={{ flex: "0 0 auto" }}>
@@ -475,7 +477,7 @@ export const PowderXRDView: React.FC<Props> = ({
                   textAnchor="middle"
                   transform={`rotate(-90 14 ${chart.padT + chart.plotH / 2})`}
                 >
-                  Relative Intensity (%)
+                  {t.relativeIntensity}
                 </text>
               </svg>
 
@@ -491,7 +493,7 @@ export const PowderXRDView: React.FC<Props> = ({
             </div>
           ) : (
             <div style={{ padding: 24, color: "var(--muted)" }}>
-              Simulating Powder XRD...
+              {t.simulating}
             </div>
           )}
         </div>
@@ -500,7 +502,7 @@ export const PowderXRDView: React.FC<Props> = ({
         <div
           className="split-handle"
           onMouseDown={handleSplitterMouseDown}
-          title="Drag to resize XRD plot and peak table"
+          title={t.resizeXrd}
         >
           <div className="split-grip" />
         </div>
@@ -517,7 +519,7 @@ export const PowderXRDView: React.FC<Props> = ({
                     ["d_spacing", "d (Å)"],
                     ["q", "Q (Å⁻¹)"],
                     ["intensity", "I / I₀ (%)"],
-                    ["multiplicity", "Mult"],
+                    ["multiplicity", t.multiplicity],
                   ] as [SortKey, string][]
                 ).map(([key, label]) => (
                   <th
@@ -526,8 +528,8 @@ export const PowderXRDView: React.FC<Props> = ({
                     onClick={() => handleHeaderSort(key)}
                     title={
                       key === "hkl"
-                        ? "Sort by |Q| magnitude"
-                        : `Sort by ${label}`
+                        ? t.sortQ
+                        : t.sortBy(label)
                     }
                   >
                     {label}
@@ -560,34 +562,34 @@ export const PowderXRDView: React.FC<Props> = ({
       <div className="control-drawer">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div className="section-title" style={{ margin: 0 }}>
-            XRD Controls
+            {t.xrdControls}
           </div>
           <button
             className="btn"
             style={{ flex: "0 0 auto", padding: "4px 9px", fontSize: 11.5 }}
             onClick={handleResetAll}
-            title="Reset Powder XRD parameters"
+            title={t.resetXrd}
           >
-            <RotateCcw size={12} /> Reset
+            <RotateCcw size={12} /> {t.reset}
           </button>
         </div>
 
         <div className="field">
-          <label>Radiation Source</label>
+          <label>{t.source}</label>
           <select value={sourceMode} onChange={(e) => handleSourceChange(e.target.value)}>
             {XRD_TARGET_PRESETS.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.label}
               </option>
             ))}
-            <option value="custom">Custom Wavelength (Å)</option>
+            <option value="custom">{t.custom}</option>
           </select>
         </div>
 
         {sourceMode === "custom" && (
           <div className="field">
             <label>
-              Custom Wavelength λ (Å)
+              {t.customLambda}
               <span className="val">{params.wavelength.toFixed(4)} Å</span>
             </label>
             <WheelNumberInput
@@ -604,7 +606,7 @@ export const PowderXRDView: React.FC<Props> = ({
 
         <div className="field">
           <label>
-            <span>Include Kα₂ Doublet (0.5×)</span>
+            <span>{t.doublet}</span>
             <input
               type="checkbox"
               checked={params.wavelength_ka2 !== null}
@@ -623,7 +625,7 @@ export const PowderXRDView: React.FC<Props> = ({
 
         <div className="grid-2">
           <div className="field">
-            <label>2θ Min (°)</label>
+            <label>{t.minTheta}</label>
             <WheelNumberInput
               value={params.two_theta_min}
               min={2}
@@ -636,7 +638,7 @@ export const PowderXRDView: React.FC<Props> = ({
             />
           </div>
           <div className="field">
-            <label>2θ Max (°)</label>
+            <label>{t.maxTheta}</label>
             <WheelNumberInput
               value={params.two_theta_max}
               min={15}
@@ -651,7 +653,7 @@ export const PowderXRDView: React.FC<Props> = ({
         </div>
 
         <div className="field">
-          <label>Peak Profile</label>
+          <label>{t.profile}</label>
           <select
             value={params.profile}
             onChange={(e) =>
@@ -659,14 +661,14 @@ export const PowderXRDView: React.FC<Props> = ({
             }
           >
             <option value="pseudo_voigt">Pseudo-Voigt</option>
-            <option value="gaussian">Gaussian</option>
-            <option value="lorentzian">Lorentzian</option>
+            <option value="gaussian">{t.gaussian}</option>
+            <option value="lorentzian">{t.lorentzian}</option>
           </select>
         </div>
 
         {params.profile === "pseudo_voigt" && (
           <SliderInput
-            label="Mixing η (Lorentzian)"
+            label={t.mixing}
             value={params.eta}
             min={0}
             max={1}
@@ -677,7 +679,7 @@ export const PowderXRDView: React.FC<Props> = ({
         )}
 
         <SliderInput
-          label="Caglioti W (Broadening)"
+          label={t.broadening}
           value={params.caglioti_w}
           min={0.002}
           max={0.25}
@@ -687,7 +689,7 @@ export const PowderXRDView: React.FC<Props> = ({
         />
 
         <SliderInput
-          label="March–Dollase Pref. Orient. r"
+          label={t.preferred}
           value={params.march_dollase_r}
           min={0.3}
           max={2.0}
@@ -698,10 +700,10 @@ export const PowderXRDView: React.FC<Props> = ({
 
         <div className="drawer-footer">
           <button type="button" className="btn" onClick={onSetDefault}>
-            Set Default
+            {t.setDefault}
           </button>
           <button type="button" className="btn" onClick={onOpenFactoryDefaults}>
-            Factory Defaults
+            {t.factory}
           </button>
         </div>
       </div>

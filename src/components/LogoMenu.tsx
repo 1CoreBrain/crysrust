@@ -1,10 +1,13 @@
+import { languages, useLanguage } from "../i18n";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
+  ChevronRight,
   ExternalLink,
   Heart,
   HelpCircle,
   Info,
+  Languages,
   Pin,
   RefreshCw,
   RotateCcw,
@@ -36,7 +39,15 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
   onOpenAbout,
   onLogoMouseDown,
 }) => {
+  const { language, setLanguage, t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const languageButton = useRef<HTMLButtonElement>(null);
+  const selectedLanguage = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (languageOpen) selectedLanguage.current?.focus();
+  }, [languageOpen]);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 58, left: 14 });
   const [rightShrunk, setRightShrunk] = useState(false);
 
@@ -73,8 +84,12 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (languageOpen && (e.key === "Escape" || e.key === "ArrowLeft")) {
+        setLanguageOpen(false);
+        languageButton.current?.focus();
+      } else if (e.key === "Escape") {
         setMenuOpen(false);
+        buttonRef.current?.focus();
       }
     };
 
@@ -90,7 +105,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
       window.removeEventListener("resize", handleClose);
       window.removeEventListener("blur", handleClose);
     };
-  }, [menuOpen]);
+  }, [menuOpen, languageOpen]);
 
   const handleLeftClick = () => {
     if (menuOpen) {
@@ -104,6 +119,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
         left: Math.round(rect.left),
       });
     }
+    setLanguageOpen(false);
     setMenuOpen(true);
   };
 
@@ -169,14 +185,14 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseLeave}
         onContextMenu={handleContextMenu}
-        aria-label="CrysRust Settings Menu"
+        aria-label={t.menu}
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        title="Settings & Menu (Left-click, or drag to move window)"
+        title={t.menuHint}
       >
         <img
           src={`/logos/${themeId}.png`}
-          alt="CrysRust Settings"
+          alt={t.settings}
           className="brand-logo"
           draggable={false}
         />
@@ -187,7 +203,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
           ref={menuRef}
           className="logo-dropdown"
           role="menu"
-          aria-label="CrysRust Settings"
+          aria-label={t.settings}
           style={{ top: menuPos.top, left: menuPos.left }}
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
@@ -200,7 +216,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onToggleAlwaysOnTop)}
           >
             <Pin size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Always on Top</span>
+            <span className="logo-menu-label">{t.alwaysOnTop}</span>
             {alwaysOnTop && (
               <span className="logo-menu-check" aria-hidden="true">
                 <Check size={13} />
@@ -215,8 +231,63 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onResetAll)}
           >
             <RotateCcw size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Reset All Views &amp; Params</span>
+            <span className="logo-menu-label">{t.resetAll}</span>
           </button>
+
+          <div className="logo-menu-divider" role="separator" />
+
+          <div className="language-picker" role="none">
+            <button
+              ref={languageButton}
+              type="button"
+              className="logo-menu-item"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={languageOpen}
+              onClick={() => setLanguageOpen(!languageOpen)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") setLanguageOpen(true);
+              }}
+            >
+              <Languages size={14} className="logo-menu-icon" />
+              <span className="logo-menu-label">{t.language}</span>
+              <ChevronRight size={14} />
+            </button>
+            {languageOpen && (
+              <div
+                role="menu"
+                aria-label={t.language}
+                className="logo-dropdown language-options"
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                  e.preventDefault();
+                  const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
+                  const index = buttons.indexOf(e.target as HTMLButtonElement);
+                  const delta = e.key === "ArrowDown" ? 1 : -1;
+                  buttons[(index + delta + buttons.length) % buttons.length].focus();
+                }}
+              >
+                {languages.map(({ id, name }) => (
+                  <button
+                    key={id}
+                    ref={language === id ? selectedLanguage : undefined}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={language === id}
+                    lang={id}
+                    className="logo-menu-item"
+                    onClick={() => {
+                      runAction(() => setLanguage(id));
+                      buttonRef.current?.focus();
+                    }}
+                  >
+                    <span className="logo-menu-label">{name}</span>
+                    {language === id && <Check size={14} className="logo-menu-check" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="logo-menu-divider" role="separator" />
 
@@ -227,7 +298,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onOpenHelp)}
           >
             <HelpCircle size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Help &amp; Controls</span>
+            <span className="logo-menu-label">{t.help}</span>
           </button>
 
           <button
@@ -237,7 +308,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onCheckUpdates)}
           >
             <RefreshCw size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Check for Updates...</span>
+            <span className="logo-menu-label">{t.checkUpdates}</span>
           </button>
 
           <button
@@ -247,7 +318,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onReportIssue)}
           >
             <ExternalLink size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Report an Issue</span>
+            <span className="logo-menu-label">{t.issues}</span>
           </button>
 
           <div className="logo-menu-divider" role="separator" />
@@ -259,7 +330,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onOpenSupport)}
           >
             <Heart size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">Support CrysRust</span>
+            <span className="logo-menu-label">{t.support}</span>
           </button>
 
           <button
@@ -269,7 +340,7 @@ export const LogoMenu: React.FC<LogoMenuProps> = ({
             onClick={() => runAction(onOpenAbout)}
           >
             <Info size={14} className="logo-menu-icon" />
-            <span className="logo-menu-label">About CrysRust</span>
+            <span className="logo-menu-label">{t.about}</span>
           </button>
         </div>
       )}

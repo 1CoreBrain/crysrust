@@ -1,3 +1,5 @@
+import { useLanguage } from "./i18n";
+import { sampleText, localizeError } from "./i18n/data";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Box, Download, Minus, Sparkles, Square, Upload, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -45,7 +47,6 @@ import {
   cloneFactoryPreferences,
   loadPreferences,
   savePreferences,
-  SECTION_LABELS,
   type AppPreferences,
   type AppTab,
   type AxisMode,
@@ -64,6 +65,7 @@ const ISSUES_URL = "https://github.com/1CoreBrain/crysrust/issues";
 const DRAG_THRESHOLD_PX = 5;
 
 export default function App() {
+  const { language, t } = useLanguage();
   const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
 
   const [themeId, setThemeId] = useState<ThemeId>(() => {
@@ -107,6 +109,7 @@ export default function App() {
   const [activeSampleId, setActiveSampleId] = useState<string>("silicon");
   const [structure, setStructure] = useState<CrystalStructure | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("3d");
+  const sectionLabel = { "3d": t.structure, xrd: t.powder, laue: t.laue }[activeTab];
   const [error, setError] = useState<string | null>(null);
 
   // 3D Structure state (initialized from saved defaults)
@@ -151,7 +154,7 @@ export default function App() {
       id: importId,
       name: st.title || filename,
       format: st.source_format || "cif",
-      description: `Imported: ${filename} (${st.space_group || "P 1"})`,
+      description: `${filename} (${st.space_group || "P 1"})`,
     };
     setImportedStructures((prev) => ({ ...prev, [importId]: st }));
     setSamples((prev) => [newEntry, ...prev]);
@@ -409,8 +412,8 @@ export default function App() {
     savePreferences(next);
     setPreferences(next);
     setNotice({
-      title: "Default Values Set",
-      message: `The default values for ${SECTION_LABELS[activeTab]} have been set.`,
+      title: t.defaultsSet,
+      message: t.savedFor(sectionLabel),
     });
   };
 
@@ -426,8 +429,8 @@ export default function App() {
     applySectionFromPrefs(next, activeTab);
     setActiveModal(null);
     setNotice({
-      title: "Factory Defaults Restored",
-      message: `${SECTION_LABELS[activeTab]} has been set to factory default values.`,
+      title: t.restored,
+      message: t.restoredFor(sectionLabel),
     });
   };
 
@@ -439,8 +442,8 @@ export default function App() {
     applyAllSections(next);
     setActiveModal(null);
     setNotice({
-      title: "Factory Defaults Restored",
-      message: "All sections have been set to factory default values.",
+      title: t.restored,
+      message: t.allRestored,
     });
   };
 
@@ -534,12 +537,12 @@ export default function App() {
           />
           <div className="brand-text">
             <h1>CrysRust</h1>
-            <p>Crystallography &amp; Diffraction Studio</p>
+            <p>{t.studio}</p>
           </div>
         </div>
 
         <div>
-          <div className="section-title">Import / Export</div>
+          <div className="section-title">{t.files}</div>
           <input
             ref={fileInputRef}
             type="file"
@@ -552,20 +555,20 @@ export default function App() {
             style={{ width: "100%", marginBottom: 6 }}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload size={14} /> Open .CIF / .CMTX File
+            <Upload size={14} /> {t.openFile}
           </button>
           <div className="btn-row">
             <button className="btn" onClick={() => handleExport("cif")} disabled={!structure}>
-              <Download size={13} /> Export CIF
+              <Download size={13} /> {t.exportCif}
             </button>
             <button className="btn" onClick={() => handleExport("cmtx")} disabled={!structure}>
-              <Download size={13} /> Export CMTX
+              <Download size={13} /> {t.exportCmtx}
             </button>
           </div>
         </div>
 
         <div>
-          <div className="section-title">Built-in Samples</div>
+          <div className="section-title">{t.samples}</div>
           <div className="sample-list">
             {samples.map((s) => (
               <button
@@ -574,10 +577,14 @@ export default function App() {
                 onClick={() => handleSelectSample(s.id)}
               >
                 <div className="name">
-                  <span>{s.name}</span>
+                  <span>{sampleText(language, s.id)?.name ?? s.name}</span>
                   <span className="tag">{s.format}</span>
                 </div>
-                <div className="desc">{s.description}</div>
+                <div className="desc">
+                  {importedStructures[s.id]
+                    ? t.imported(s.description)
+                    : sampleText(language, s.id)?.description ?? s.description}
+                </div>
               </button>
             ))}
           </div>
@@ -585,15 +592,17 @@ export default function App() {
 
         {scene3d && (
           <div className="card">
-            <div className="section-title">Structure Inspector</div>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>{scene3d.title}</div>
+            <div className="section-title">{t.inspector}</div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>
+              {sampleText(language, activeSampleId)?.title ?? scene3d.title}
+            </div>
             <div className="kv-grid">
               <div>
-                <div className="kv-label">Space Group</div>
+                <div className="kv-label">{t.spaceGroup}</div>
                 {scene3d.space_group} (#{scene3d.space_group_number})
               </div>
               <div>
-                <div className="kv-label">Formula (cell)</div>
+                <div className="kv-label">{t.formula}</div>
                 {scene3d.formula}
               </div>
               <div>
@@ -607,18 +616,18 @@ export default function App() {
                 {scene3d.cell.gamma.toFixed(1)}
               </div>
               <div>
-                <div className="kv-label">Volume</div>
+                <div className="kv-label">{t.volume}</div>
                 {scene3d.volume.toFixed(2)} Å³
               </div>
               <div>
-                <div className="kv-label">Asym. Sites</div>
+                <div className="kv-label">{t.sites}</div>
                 {structure?.sites.length ?? 0}
               </div>
             </div>
           </div>
         )}
 
-        {error && <div className="error-banner">{error}</div>}
+        {error && <div className="error-banner">{localizeError(language, error)}</div>}
       </aside>
 
       {/* Main Content */}
@@ -633,39 +642,39 @@ export default function App() {
               className={`tab-btn ${activeTab === "3d" ? "active" : ""}`}
               onClick={() => setActiveTab("3d")}
             >
-              <Box size={15} /> 3D Structure
+              <Box size={15} /> {t.structure}
             </button>
             <button
               className={`tab-btn ${activeTab === "xrd" ? "active" : ""}`}
               onClick={() => setActiveTab("xrd")}
             >
-              <Activity size={15} /> Powder XRD
+              <Activity size={15} /> {t.powder}
             </button>
             <button
               className={`tab-btn ${activeTab === "laue" ? "active" : ""}`}
               onClick={() => setActiveTab("laue")}
             >
-              <Sparkles size={15} /> Single-Crystal Laue
+              <Sparkles size={15} /> {t.laue}
             </button>
           </div>
           <div className="topbar-right">
-            <div className="theme-switcher" role="group" aria-label="Theme Switcher">
-              {THEME_LIST.map((t) => (
+            <div className="theme-switcher" role="group" aria-label={t.themes}>
+              {THEME_LIST.map((theme) => (
                 <button
-                  key={t.id}
-                  className={`theme-pill ${themeId === t.id ? "active" : ""}`}
-                  onClick={() => setThemeId(t.id)}
-                  title={`Switch to ${t.label} theme`}
+                  key={theme.id}
+                  className={`theme-pill ${themeId === theme.id ? "active" : ""}`}
+                  onClick={() => setThemeId(theme.id)}
+                  title={t.themeHint(t.themesById[theme.id])}
                 >
-                  <span className="theme-dot" style={{ background: t.swatch }} />
-                  {t.label}
+                  <span className="theme-dot" style={{ background: theme.swatch }} />
+                  {t.themesById[theme.id]}
                 </button>
               ))}
             </div>
             <div className="window-controls">
               <button
                 className="win-btn"
-                title="Minimize"
+                title={t.minimize}
                 onClick={() => {
                   if (isTauriRuntime()) getCurrentWindow().minimize().catch(() => {});
                 }}
@@ -674,7 +683,7 @@ export default function App() {
               </button>
               <button
                 className="win-btn"
-                title="Maximize / Restore"
+                title={t.maximize}
                 onClick={() => {
                   if (isTauriRuntime()) getCurrentWindow().toggleMaximize().catch(() => {});
                 }}
@@ -683,7 +692,7 @@ export default function App() {
               </button>
               <button
                 className="win-btn close"
-                title="Close"
+                title={t.close}
                 onClick={() => {
                   if (isTauriRuntime()) getCurrentWindow().close().catch(() => {});
                 }}
@@ -748,8 +757,8 @@ export default function App() {
         <div className="drop-overlay" aria-hidden="true">
           <div className="drop-overlay-card">
             <Upload size={28} />
-            <div className="drop-overlay-title">Drop .CIF or .CMTX file to load</div>
-            <div className="drop-overlay-sub">Release to import into CrysRust</div>
+            <div className="drop-overlay-title">{t.dropFile}</div>
+            <div className="drop-overlay-sub">{t.releaseFile}</div>
           </div>
         </div>
       )}
@@ -764,7 +773,7 @@ export default function App() {
       )}
       {activeModal === "factory-defaults" && (
         <FactoryDefaultsModal
-          sectionLabel={SECTION_LABELS[activeTab]}
+          sectionLabel={sectionLabel}
           onRestoreCurrent={handleRestoreFactoryCurrent}
           onRestoreAll={handleRestoreFactoryAll}
           onClose={() => setActiveModal(null)}
