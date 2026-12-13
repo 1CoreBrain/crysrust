@@ -706,7 +706,7 @@ export const SupportModal: React.FC<{
           >
             ▸
           </span>
-          <span>Mainland China (WeChat Pay / Alipay)</span>
+          <span>China Mainland (WeChat Pay / Alipay)</span>
         </button>
         {chinaExpanded && (
           <div className="support-qr-grid" style={{ marginTop: 10 }}>
