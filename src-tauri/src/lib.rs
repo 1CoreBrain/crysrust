@@ -175,8 +175,8 @@ fn load_window_state(path: &Path) -> Option<SavedWindowState> {
     let state: SavedWindowState = serde_json::from_str(&raw).ok()?;
     if state.width.is_finite()
         && state.height.is_finite()
-        && (1024.0..=7680.0).contains(&state.width)
-        && (680.0..=4320.0).contains(&state.height)
+        && (400.0..=7680.0).contains(&state.width)
+        && (300.0..=4320.0).contains(&state.height)
     {
         Some(state)
     } else {
@@ -193,6 +193,24 @@ fn save_window_state(path: &Path, state: &SavedWindowState) {
     }
 }
 
+fn pick_window_state_path(app: &tauri::App, webview_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Ok(local_data) = app.path().app_local_data_dir() {
+        if dir_is_writable(&local_data) {
+            return Some(local_data.join("window-state.json"));
+        }
+    }
+    if let Some(wv) = webview_dir {
+        if dir_is_writable(wv) {
+            return Some(wv.join("window-state.json"));
+        }
+    }
+    let tmp = std::env::temp_dir().join("crysrust-state");
+    if dir_is_writable(&tmp) {
+        return Some(tmp.join("window-state.json"));
+    }
+    None
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
@@ -202,28 +220,32 @@ pub fn run() {
     builder
         .setup(|app| {
             let data_dir = pick_writable_webview_dir(app);
-            let state_path = app
-                .path()
-                .app_local_data_dir()
-                .ok()
-                .map(|d| d.join("window-state.json"));
+            let state_path = pick_window_state_path(app, data_dir.as_deref());
             let saved_state = state_path.as_deref().and_then(load_window_state);
 
-            if let Some(win_cfg) = app.config().app.windows.first().cloned() {
+            if let Some(mut win_cfg) = app.config().app.windows.first().cloned() {
                 let initial_state = saved_state.clone().unwrap_or(SavedWindowState {
                     width: win_cfg.width,
                     height: win_cfg.height,
-                    maximized: false,
+                    maximized: win_cfg.maximized,
                 });
+
+                if let Some(ref s) = saved_state {
+                    win_cfg.width = s.width;
+                    win_cfg.height = s.height;
+                    win_cfg.maximized = s.maximized;
+                }
 
                 let mut builder = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
                 if let Some(dir) = data_dir {
                     builder = builder.data_directory(dir);
                 }
-                if let Some(ref s) = saved_state {
-                    builder = builder.inner_size(s.width, s.height).maximized(s.maximized);
-                }
                 let win = builder.build()?;
+                if let Some(ref s) = saved_state {
+                    if !s.maximized {
+                        let _ = win.set_size(tauri::LogicalSize::new(s.width, s.height));
+                    }
+                }
                 if let Ok(img) = tauri::image::Image::from_bytes(LOGO_ALABASTER) {
                     let _ = win.set_icon(img);
                 }
@@ -246,8 +268,8 @@ pub fn run() {
                                     let scale = win_handle.scale_factor().unwrap_or(1.0).max(0.5);
                                     let lw = (phys_size.width as f64 / scale).round();
                                     let lh = (phys_size.height as f64 / scale).round();
-                                    if (1024.0..=7680.0).contains(&lw)
-                                        && (680.0..=4320.0).contains(&lh)
+                                    if (400.0..=7680.0).contains(&lw)
+                                        && (300.0..=4320.0).contains(&lh)
                                     {
                                         st.width = lw;
                                         st.height = lh;
