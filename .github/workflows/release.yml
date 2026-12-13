@@ -248,4 +248,17 @@ jobs:
               },
           )
           print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json", flush=True)
+
+          # 4. Clean up older crysrust/v*/ version folders (keeps crysrust/v{version}/, crysrust/latest/, and latest.json)
+          keep_prefix = f"crysrust/v{version}/"
+          stale_keys = [
+              obj.key
+              for obj in oss2.ObjectIterator(bucket, prefix="crysrust/v")
+              if not obj.key.startswith(keep_prefix)
+          ]
+          if stale_keys:
+              print(f"Cleaning up {len(stale_keys)} old file(s) from previous version folders...", flush=True)
+              for i in range(0, len(stale_keys), 1000):
+                  bucket.batch_delete_objects(stale_keys[i : i + 1000])
+              print("Old version cleanup complete.", flush=True)
           PY
