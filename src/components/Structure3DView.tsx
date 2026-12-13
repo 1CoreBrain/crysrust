@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { ExpandedAtom, Polyhedron3D, Scene3D, Scene3DOptions } from "../types/crystal";
 import type { AppTheme } from "../types/theme";
 import { SliderInput } from "./SliderInput";
+import { WheelNumberInput } from "./WheelNumberInput";
 
 interface Props {
   scene: Scene3D | null;
@@ -667,12 +668,21 @@ export const Structure3DView: React.FC<Props> = ({
           <div className="section-title">Supercell (a × b × c)</div>
           <div className="grid-3">
             {[0, 1, 2].map((axis) => (
-              <input
+              <WheelNumberInput
                 key={axis}
-                type="number"
                 min={1}
                 max={4}
+                step={1}
                 value={options.supercell[axis]}
+                onWheelValue={(val) => {
+                  const next: [number, number, number] = [...options.supercell] as [
+                    number,
+                    number,
+                    number,
+                  ];
+                  next[axis] = Math.max(1, Math.min(4, Math.round(val)));
+                  onChangeOptions({ ...options, supercell: next });
+                }}
                 onChange={(e) => {
                   const val = Math.max(1, Math.min(4, Number(e.target.value) || 1));
                   const next: [number, number, number] = [...options.supercell] as [

@@ -5,6 +5,7 @@ import type { LaueDetectorMode, LaueParams, LaueResult, LaueSpot } from "../type
 import type { LaueDetectorDisplaySettings } from "../types/preferences";
 import type { AppTheme } from "../types/theme";
 import { SliderInput } from "./SliderInput";
+import { WheelNumberInput } from "./WheelNumberInput";
 
 interface Props {
   result: LaueResult | null;
@@ -765,11 +766,19 @@ export const LaueView: React.FC<Props> = ({
                 </div>
                 <div className="grid-3">
                   {[0, 1, 2].map((idx) => (
-                    <input
+                    <WheelNumberInput
                       key={idx}
-                      type="number"
                       step={1}
                       value={params.zone_axis[idx]}
+                      onWheelValue={(v) => {
+                        const next: [number, number, number] = [...params.zone_axis] as [
+                          number,
+                          number,
+                          number,
+                        ];
+                        next[idx] = Math.round(v);
+                        onChangeParams({ ...params, zone_axis: next, orientation_quat: null });
+                      }}
                       onChange={(e) => {
                         const next: [number, number, number] = [...params.zone_axis] as [
                           number,
@@ -837,12 +846,12 @@ export const LaueView: React.FC<Props> = ({
               <div className="grid-2">
                 <div className="field">
                   <label>λ Min (Å)</label>
-                  <input
-                    type="number"
+                  <WheelNumberInput
                     step={0.1}
                     min={0.1}
                     max={5}
                     value={params.lambda_min}
+                    onWheelValue={(v) => onChangeParams({ ...params, lambda_min: v })}
                     onChange={(e) =>
                       onChangeParams({
                         ...params,
@@ -853,12 +862,12 @@ export const LaueView: React.FC<Props> = ({
                 </div>
                 <div className="field">
                   <label>λ Max (Å)</label>
-                  <input
-                    type="number"
+                  <WheelNumberInput
                     step={0.1}
                     min={0.5}
                     max={8}
                     value={params.lambda_max}
+                    onWheelValue={(v) => onChangeParams({ ...params, lambda_max: v })}
                     onChange={(e) =>
                       onChangeParams({
                         ...params,
@@ -888,12 +897,12 @@ export const LaueView: React.FC<Props> = ({
                   <span className="val">{params.d_min.toFixed(2)} Å</span>
                 </label>
                 <div className="btn-row">
-                  <input
-                    type="number"
+                  <WheelNumberInput
                     step={0.05}
                     min={0.25}
                     max={4.0}
                     value={params.d_min}
+                    onWheelValue={(v) => onChangeParams({ ...params, d_min: Math.max(0.25, v) })}
                     onChange={(e) =>
                       onChangeParams({
                         ...params,
@@ -1008,12 +1017,17 @@ export const LaueView: React.FC<Props> = ({
                 {detectorDisplay.show000 && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: 11, color: "var(--muted)" }}>Intensity (%):</span>
-                    <input
-                      type="number"
+                    <WheelNumberInput
                       min={20}
                       max={1000}
                       step={25}
                       value={detectorDisplay.intensity000}
+                      onWheelValue={(v) =>
+                        onChangeDetectorDisplay({
+                          ...detectorDisplay,
+                          intensity000: Math.max(20, v),
+                        })
+                      }
                       onChange={(e) =>
                         onChangeDetectorDisplay({
                           ...detectorDisplay,

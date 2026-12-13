@@ -4,6 +4,7 @@ import type { PowderPeak, PowderXRDParams, PowderXRDResult, ProfileType } from "
 import { detectXrdTargetId, XRD_TARGET_PRESETS, type AxisMode } from "../types/preferences";
 import type { AppTheme } from "../types/theme";
 import { SliderInput } from "./SliderInput";
+import { WheelNumberInput } from "./WheelNumberInput";
 
 interface Props {
   result: PowderXRDResult | null;
@@ -565,12 +566,13 @@ export const PowderXRDView: React.FC<Props> = ({
               Custom Wavelength λ (Å)
               <span className="val">{params.wavelength.toFixed(4)} Å</span>
             </label>
-            <input
-              type="number"
-              step="0.0001"
-              min="0.05"
-              max="20"
+            <WheelNumberInput
+              step={0.0001}
+              wheelStep={0.01}
+              min={0.05}
+              max={20}
               value={customLambdaText}
+              onWheelValue={(v) => handleCustomLambdaChange(v.toFixed(4))}
               onChange={(e) => handleCustomLambdaChange(e.target.value)}
             />
           </div>
@@ -598,11 +600,12 @@ export const PowderXRDView: React.FC<Props> = ({
         <div className="grid-2">
           <div className="field">
             <label>2θ Min (°)</label>
-            <input
-              type="number"
+            <WheelNumberInput
               value={params.two_theta_min}
               min={2}
               max={150}
+              step={1}
+              onWheelValue={(v) => onChangeParams({ ...params, two_theta_min: v })}
               onChange={(e) =>
                 onChangeParams({ ...params, two_theta_min: parseFloat(e.target.value) || 5 })
               }
@@ -610,11 +613,12 @@ export const PowderXRDView: React.FC<Props> = ({
           </div>
           <div className="field">
             <label>2θ Max (°)</label>
-            <input
-              type="number"
+            <WheelNumberInput
               value={params.two_theta_max}
               min={15}
               max={170}
+              step={1}
+              onWheelValue={(v) => onChangeParams({ ...params, two_theta_max: v })}
               onChange={(e) =>
                 onChangeParams({ ...params, two_theta_max: parseFloat(e.target.value) || 90 })
               }

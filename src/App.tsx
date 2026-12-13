@@ -198,51 +198,6 @@ export default function App() {
     };
   }, [registerImportedStructure]);
 
-  // Allow changing any numeric input box by scrolling while hovering over it (no click needed)
-  useEffect(() => {
-    const nativeValueSetter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      "value"
-    )?.set;
-
-    const handleNumberWheel = (e: WheelEvent) => {
-      if (e.deltaY === 0) return;
-      const target = e.target as HTMLElement | null;
-      const input = target?.closest?.('input[type="number"]') as HTMLInputElement | null;
-      if (!input || input.disabled || input.readOnly) return;
-
-      e.preventDefault();
-
-      const stepAttr = parseFloat(input.step);
-      const baseStep = Number.isFinite(stepAttr) && stepAttr > 0 ? stepAttr : 1;
-      const deltaStep = e.shiftKey ? baseStep * 10 : baseStep;
-      const dir = e.deltaY < 0 ? 1 : -1;
-
-      const min = input.min !== "" ? parseFloat(input.min) : -Infinity;
-      const max = input.max !== "" ? parseFloat(input.max) : Infinity;
-      const current = parseFloat(input.value);
-      if (!Number.isFinite(current)) return;
-
-      const rawNext = current + dir * deltaStep;
-      const clamped = Math.max(min, Math.min(max, rawNext));
-
-      const stepStr = baseStep.toString();
-      const dotIdx = stepStr.indexOf(".");
-      const decimals = dotIdx >= 0 ? stepStr.length - dotIdx - 1 : 0;
-      const rounded = Number(clamped.toFixed(decimals));
-      if (rounded === current) return;
-
-      const formatted = decimals > 0 ? rounded.toFixed(decimals) : String(rounded);
-      nativeValueSetter?.call(input, formatted);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-
-    window.addEventListener("wheel", handleNumberWheel, { passive: false });
-    return () => {
-      window.removeEventListener("wheel", handleNumberWheel);
-    };
-  }, []);
-
   // Load sample catalog and default Silicon structure on boot
   useEffect(() => {
     listSamples()
