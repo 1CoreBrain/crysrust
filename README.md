@@ -2,7 +2,7 @@
 
 **CrysRust** is an open-source, cross-platform crystallography and diffraction desktop studio built with **Rust + Tauri v2** and **React + TypeScript + Three.js**.
 
-https://github.com/user-attachments/assets/5df961bd-1eab-4475-b3f9-64acb0fb5a2f
+https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 
 ## Core Features
 
