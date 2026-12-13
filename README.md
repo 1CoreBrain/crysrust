@@ -4,6 +4,12 @@
 
 **CrysRust** is an open-source, cross-platform crystallography and diffraction desktop studio built with **Rust + Tauri v2** and **React + TypeScript + Three.js**.
 
+## Download and install
+
+Download the [latest release](https://github.com/1CoreBrain/crysrust/releases/latest). Choose the Windows x64 setup `.exe`, the macOS `.dmg` for Apple Silicon (`aarch64`) or Intel (`x64`), or a Linux x86-64 `.AppImage`, `.deb` or `.rpm`.
+
+Windows may show an unknown publisher warning and macOS may block the app because the builds lack Windows publisher signing and macOS notarization. CrysRust verifies in-app updates separately using digital signatures.
+
 The Windows `.exe` installer lets you choose **English** or **简体中文**. CrysRust uses that language on first launch. Updates and reinstalls keep your saved app language.
 
 To switch languages in the app, click the CrysRust logo in the upper left and choose **Language → English** or **简体中文**. The change takes effect immediately and is saved for future sessions.
@@ -31,6 +37,8 @@ https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 ## Scientific checks and limits
 
 See [reference calculations and numerical tolerances](crates/crysrust-core/tests/README.md). Calculations use a kinematic model and relative intensities. CIF and CMTX exports describe the selected structure and do not preserve every source field or uncertainty.
+
+For quantitative comparisons, check rounded coordinates near special positions, site occupancies and displacement constraints. Differences in how programs merge symmetry-equivalent sites can affect calculated intensities. Keep the original file for reference.
 
 ## Architecture
 

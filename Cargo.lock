@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust"
-version = "0.2.3"
+version = "1.0.0"
 dependencies = [
  "crysrust-core",
  "open",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust-core"
-version = "0.2.3"
+version = "1.0.0"
 dependencies = [
  "once_cell",
  "serde",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust-release"
-version = "0.2.3"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",

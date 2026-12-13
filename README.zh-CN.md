@@ -4,6 +4,12 @@
 
 **CrysRust** 是一款开源、跨平台的晶体学与衍射模拟桌面软件。你可以用它查看晶体的三维结构、模拟粉末 XRD 图谱和单晶 Laue 衍射斑点。软件采用 **Rust + Tauri v2** 和 **React + TypeScript + Three.js** 开发。
 
+## 下载与安装
+
+请从 [GitHub 最新版本](https://github.com/1CoreBrain/crysrust/releases/latest) 下载安装包。Windows x64 用户可选择 `.exe`，macOS 用户请根据芯片选择 Apple Silicon（`aarch64`）或 Intel（`x64`）的 `.dmg`。Linux x86-64 用户可选择 `.AppImage`、`.deb` 或 `.rpm`。
+
+Windows 安装包尚未进行发布者签名，系统可能提示发布者未知。macOS 版本尚未通过 Apple 公证，系统可能阻止打开应用。CrysRust 会单独验证应用内更新包的数字签名。
+
 运行 Windows `.exe` 安装程序时，可以选择 **English** 或 **简体中文**。CrysRust 首次启动时会使用所选语言。更新或重新安装时，软件会保留已保存的界面语言设置。
 
 单击左上角的 CrysRust 图标，选择 **Language → 简体中文** 即可切换到中文界面。设置立即生效，下次启动时会保留你的选择。若要切回英文，选择 **语言 → English**。
@@ -38,6 +44,10 @@ https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 - 采用白光 X 射线的 Ewald 球几何构造，模拟平面探测器在**背反射**和**透射**两种模式下记录的衍射图样。
 - 可沿晶带轴 `[u v w]` 对准晶体，实时调整绕 X、Y 轴的倾转角和绕 Z 轴的旋转角。在衍射图上滚动鼠标滚轮，可调整样品到探测器的距离。
 - 支持共线高阶反射 $(nh, nk, nl)$ 的叠加。将鼠标悬停在斑点上即可查看晶面指数、波长和强度等信息。
+
+## 计算验证与适用范围
+
+进行定量比较前，请核对特殊位置附近的坐标精度、占位率和位移参数约束。不同软件对对称等价位点的合并方式可能影响计算强度。建议保留原始文件以便核查。
 
 ## 项目结构
 
