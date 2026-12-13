@@ -49,6 +49,26 @@ export const PowderXRDView: React.FC<Props> = ({
   // Draggable split ratio (% of viewport height occupied by the XRD plot)
   const [plotPercent, setPlotPercent] = useState<number>(64);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const plotBoxRef = useRef<HTMLDivElement | null>(null);
+  const [plotSize, setPlotSize] = useState<{ width: number; height: number }>({
+    width: 900,
+    height: 380,
+  });
+
+  useEffect(() => {
+    const el = plotBoxRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(240, Math.round(rect.width));
+      const h = Math.max(120, Math.round(rect.height));
+      setPlotSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    updateSize();
+    const obs = new ResizeObserver(updateSize);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [result !== null]);
 
   useEffect(() => {
     setSourceMode((prev) => {
@@ -137,14 +157,14 @@ export const PowderXRDView: React.FC<Props> = ({
       xMax = Math.min(xMax, 12.0);
     }
 
-    const W = 900;
-    const H = 380;
+    const W = Math.max(240, plotSize.width);
+    const H = Math.max(120, plotSize.height);
     const padL = 56;
     const padR = 20;
     const padT = 26;
     const padB = 42;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
+    const plotW = Math.max(40, W - padL - padR);
+    const plotH = Math.max(40, H - padT - padB);
 
     const toX = (x: number) => padL + ((x - xMin) / Math.max(xMax - xMin, 1e-6)) * plotW;
     const toY = (y: number) => padT + (1 - y / 105) * plotH;
@@ -156,7 +176,7 @@ export const PowderXRDView: React.FC<Props> = ({
     }
 
     const ticks: number[] = [];
-    const nTicks = 8;
+    const nTicks = Math.max(4, Math.min(8, Math.floor(plotW / 85)));
     for (let i = 0; i <= nTicks; i++) {
       ticks.push(xMin + ((xMax - xMin) * i) / nTicks);
     }
@@ -177,7 +197,7 @@ export const PowderXRDView: React.FC<Props> = ({
       path: pts.join(" "),
       ticks,
     };
-  }, [result, axis]);
+  }, [result, axis, plotSize]);
 
   const ka1Peaks = useMemo(
     () => (result ? result.peaks.filter((p) => !p.is_ka2) : []),
@@ -309,6 +329,7 @@ export const PowderXRDView: React.FC<Props> = ({
 
           {chart ? (
             <div
+              ref={plotBoxRef}
               style={{
                 flex: 1,
                 minHeight: 0,
@@ -316,11 +337,13 @@ export const PowderXRDView: React.FC<Props> = ({
                 background: theme.plotBg,
                 border: "1px solid var(--border)",
                 borderRadius: 8,
+                overflow: "hidden",
               }}
             >
               <svg
+                width={chart.W}
+                height={chart.H}
                 viewBox={`0 0 ${chart.W} ${chart.H}`}
-                preserveAspectRatio="none"
                 style={{ width: "100%", height: "100%", display: "block" }}
               >
                 {[0, 25, 50, 75, 100].map((yVal) => (
