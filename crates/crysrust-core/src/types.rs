@@ -95,6 +95,9 @@ pub struct ExpandedAtom {
     pub cart: [f64; 3],
     pub occupancy: f64,
     pub u_iso: f64,
+    /// Fractional displacement covariance for diffraction, transformed to this site.
+    #[serde(skip)]
+    pub u_star: Option<[[f64; 3]; 3]>,
     pub color: String,
     pub radius: f64,
     pub covalent_radius: f64,

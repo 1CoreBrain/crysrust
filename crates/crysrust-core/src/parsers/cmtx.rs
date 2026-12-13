@@ -23,6 +23,7 @@ pub fn parse_cmtx(input: &str) -> CrysResult<CrystalStructure> {
     let mut bond_specs: Vec<BondSpec> = Vec::new();
 
     let mut in_atom_block = false;
+    let mut explicit_iso = std::collections::HashSet::new();
 
     for raw_line in input.lines() {
         let line = raw_line.trim();
@@ -135,40 +136,33 @@ pub fn parse_cmtx(input: &str) -> CrysResult<CrystalStructure> {
                     if let Some(u) = parse_float_token(tokens[2]) {
                         if let Some(site) = sites.iter_mut().find(|s| s.label == target_lbl) {
                             site.u_iso = u;
+                            explicit_iso.insert(target_lbl);
                         }
                     }
                 }
             }
             "UANI" | "BANI" => {
                 in_atom_block = false;
-                if tokens.len() >= 8 {
-                    let target_lbl = tokens[1];
-                    let scale = if card == "BANI" {
-                        1.0 / (8.0 * PI * PI)
-                    } else {
-                        1.0
-                    };
-                    let nums: Vec<f64> = tokens[2..8]
-                        .iter()
-                        .filter_map(|t| parse_float_token(t))
-                        .collect();
-                    if nums.len() == 6 {
-                        let u_ani = [
-                            nums[0] * scale,
-                            nums[1] * scale,
-                            nums[2] * scale,
-                            nums[3] * scale,
-                            nums[4] * scale,
-                            nums[5] * scale,
-                        ];
-                        let u_eq = (u_ani[0] + u_ani[1] + u_ani[2]) / 3.0;
-                        if let Some(site) = sites.iter_mut().find(|s| s.label == target_lbl) {
-                            site.u_ani = Some(u_ani);
-                            if u_eq > 0.0 {
-                                site.u_iso = u_eq;
-                            }
-                        }
-                    }
+                let invalid = || CrysError::Parse(format!("Invalid {card} card: {line}"));
+                let values = tokens.get(2..8).ok_or_else(invalid)?;
+                let scale = if card == "BANI" {
+                    1.0 / (8.0 * PI * PI)
+                } else {
+                    1.0
+                };
+                let mut u = [0.0; 6];
+                for (v, text) in u.iter_mut().zip(values) {
+                    *v = scale
+                        * parse_float_token(text)
+                            .filter(|n| n.is_finite())
+                            .ok_or_else(invalid)?;
+                }
+                let site = sites
+                    .iter_mut()
+                    .find(|s| s.label == tokens[1])
+                    .ok_or_else(invalid)?;
+                if site.u_ani.replace(u).is_some() {
+                    return Err(invalid());
                 }
             }
             "BOND" | "BRNG" => {
@@ -226,6 +220,14 @@ pub fn parse_cmtx(input: &str) -> CrysResult<CrystalStructure> {
         return Err(CrysError::Parse(
             "No ATOM entries found in CMTX file".to_string(),
         ));
+    }
+
+    for site in &mut sites {
+        if let Some(u) = site.u_ani {
+            if !explicit_iso.contains(site.label.as_str()) {
+                site.u_iso = crate::crystallography::equivalent_u(&cell, u)?;
+            }
+        }
     }
 
     Ok(CrystalStructure {
@@ -313,6 +315,8 @@ pub fn export_cmtx(structure: &CrystalStructure) -> String {
     ));
     if !structure.space_group.is_empty() {
         out.push_str(&format!("SPGR {}\n", structure.space_group));
+    } else if let Some(number) = structure.space_group_number {
+        out.push_str(&format!("SPGR {number}\n"));
     }
     for op in &structure.sym_ops {
         out.push_str(&format!("SYMM {}\n", op));
@@ -332,11 +336,14 @@ pub fn export_cmtx(structure: &CrystalStructure) -> String {
         ));
     }
     for site in &structure.sites {
-        if (site.occupancy - 1.0).abs() > 1e-5 {
-            out.push_str(&format!("OCCU {} {:.4}\n", site.label, site.occupancy));
+        if site.occupancy != 1.0 {
+            out.push_str(&format!("OCCU {} {}\n", site.label, site.occupancy));
         }
-        if (site.u_iso - 0.005).abs() > 1e-6 {
-            out.push_str(&format!("UISO {} {:.5}\n", site.label, site.u_iso));
+        if let Some([a, b, c, d, e, f]) = site.u_ani {
+            out.push_str(&format!("UANI {} {a} {b} {c} {d} {e} {f}\n", site.label));
+        }
+        if site.u_ani.is_some() || site.u_iso != 0.005 {
+            out.push_str(&format!("UISO {} {}\n", site.label, site.u_iso));
         }
     }
     for spec in &structure.bond_specs {

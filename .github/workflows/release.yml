@@ -2,64 +2,52 @@ name: Release CrysRust
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: crysrust-release
+  cancel-in-progress: false
+
 jobs:
-  create-release:
+  draft:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.prepare.outputs.id }}
+      version: ${{ steps.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Create GitHub Release (avoid parallel matrix race)
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check stable tag, versions and draft state
+        id: prepare
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
-          cat <<'EOF' | sed "s/__VERSION__/${VERSION}/g" > release_notes.md
-          ## CrysRust v__VERSION__
-          Open-source cross-platform Crystallography & Diffraction Studio built with Rust + Tauri v2 and React + Three.js.
-
-          ### Which File Should I Download?
-
-          | Platform | Architecture / Distro | Recommended File | Alternative / Notes |
-          | --- | --- | --- | --- |
-          | **Windows** | 64-bit (`x64`) | `CrysRust___VERSION___x64-setup.exe` | `CrysRust___VERSION___x64_en-US.msi` (MSI installer) |
-          | **macOS** | Apple Silicon (M1 / M2 / M3 / M4) | `CrysRust___VERSION___aarch64.dmg` | `CrysRust_aarch64.app.tar.gz` (archive) |
-          | **macOS** | Intel (`x86_64`) | `CrysRust___VERSION___x64.dmg` | `CrysRust_x64.app.tar.gz` (archive) |
-          | **Linux** | Ubuntu / Debian / Mint | `CrysRust___VERSION___amd64.deb` | Install with `sudo apt install ./CrysRust___VERSION___amd64.deb` |
-          | **Linux** | Fedora / RHEL / openSUSE | `CrysRust-__VERSION__-1.x86_64.rpm` | Install with `sudo dnf install ./CrysRust-__VERSION__-1.x86_64.rpm` |
-          | **Linux** | Any distro (Portable) | `CrysRust___VERSION___amd64.AppImage` | Run `chmod +x CrysRust___VERSION___amd64.AppImage && ./CrysRust___VERSION___amd64.AppImage` |
-
-          > **First-launch note (unsigned open-source build):**
-          > - **macOS:** Drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal if Gatekeeper reports it is damaged or from an unidentified developer.
-          > - **Windows:** In Microsoft Edge, click `...` → **Keep** → **Show more** → **Keep anyway**; if SmartScreen appears on launch, click **More info** → **Run anyway**.
-
-          ### What's New in v__VERSION__
-          - **Interactive Logo Settings Menu:** Hover over the top-left logo to enlarge it, right-click for tactile shrink feedback, and left-click to open the settings dropdown.
-          - **Persistent Preferences:** Save default startup view, Powder XRD target/wavelength (`Cu` / `Mo` / `Co` / `Cr` / Custom), Laue detector mode, Mini Stereogram visibility & body opacity, 3D polyhedra visibility, and Always on Top across restarts.
-          - **Always on Top & Global Reset:** Pin CrysRust above other lab software windows or reset all views and parameters to your saved defaults in one click.
-          - **Built-in Help, Updates & About:** Offline controls guide, on-demand GitHub Releases update checker, quick issue reporting, and version/license info.
-
-          ### Core Highlights
-          - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
-          - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
-          - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
-          - **Single-Crystal Laue Simulator** with full-frame Back-Reflection & Transmission detectors, 1:1 cursor-tracking 3D quaternion drag, draggable semi-transparent Mini Stereogram, and `a/b/c/a*/b*/c*` zone axes
-          - **3 Built-in Themes** (Nordic Light, Obsidian, Alabaster) with matching Matte Gouache icons
-          EOF
-
-          if ! gh release view "v${VERSION}" >/dev/null 2>&1; then
-            gh release create "v${VERSION}" \
-              --title "CrysRust v${VERSION}" \
-              --notes-file release_notes.md
+          set -euo pipefail
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "Select a stable vX.Y.Z tag. Branches and prereleases cannot publish." >&2
+            exit 1
+          }
+          cargo run --locked -p crysrust-release -- "$GITHUB_REF_NAME"
+          tag=$GITHUB_REF_NAME
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --json isDraft > state.json; then
+            jq -e '.isDraft' state.json || { echo "Already published"; exit 1; }
+            gh release edit "$tag" --notes-file release_notes.md
+          else
+            gh release create "$tag" --draft --verify-tag --title "CrysRust $tag" --notes-file release_notes.md
           fi
+          id=$(gh release view "$tag" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
-  publish-tauri:
-    needs: create-release
+  build:
+    needs: draft
     permissions:
       contents: write
     strategy:
@@ -99,166 +87,55 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install frontend dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Run Rust core tests
-        run: cargo test -p crysrust-core
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
 
-      - name: Build and release Tauri bundles
+      - name: Upload signed bundles to the draft
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
-          tagName: v__VERSION__
-          releaseName: "CrysRust v__VERSION__"
-          releaseBody: |
-            ## CrysRust v__VERSION__
-            Open-source cross-platform Crystallography & Diffraction Studio built with Rust + Tauri v2 and React + Three.js.
-
-            ### Which File Should I Download?
-
-            | Platform | Architecture / Distro | Recommended File | Alternative / Notes |
-            | --- | --- | --- | --- |
-            | **Windows** | 64-bit (`x64`) | `CrysRust___VERSION___x64-setup.exe` | `CrysRust___VERSION___x64_en-US.msi` (MSI installer) |
-            | **macOS** | Apple Silicon (M1 / M2 / M3 / M4) | `CrysRust___VERSION___aarch64.dmg` | `CrysRust_aarch64.app.tar.gz` (archive) |
-            | **macOS** | Intel (`x86_64`) | `CrysRust___VERSION___x64.dmg` | `CrysRust_x64.app.tar.gz` (archive) |
-            | **Linux** | Ubuntu / Debian / Mint | `CrysRust___VERSION___amd64.deb` | Install with `sudo apt install ./CrysRust___VERSION___amd64.deb` |
-            | **Linux** | Fedora / RHEL / openSUSE | `CrysRust-__VERSION__-1.x86_64.rpm` | Install with `sudo dnf install ./CrysRust-__VERSION__-1.x86_64.rpm` |
-            | **Linux** | Any distro (Portable) | `CrysRust___VERSION___amd64.AppImage` | Run `chmod +x CrysRust___VERSION___amd64.AppImage && ./CrysRust___VERSION___amd64.AppImage` |
-
-            > **First-launch note (unsigned open-source build):**
-            > - **macOS:** Drag `CrysRust.app` to Applications and run `xattr -cr /Applications/CrysRust.app` in Terminal if Gatekeeper reports it is damaged or from an unidentified developer.
-            > - **Windows:** In Microsoft Edge, click `...` → **Keep** → **Show more** → **Keep anyway**; if SmartScreen appears on launch, click **More info** → **Run anyway**.
-
-            ### Core Highlights
-            - **CIF & CMTX Import/Export** with embedded 564-entry IUCr 230 space-group table & 98-element IT92 Cromer–Mann scattering factors
-            - **3D Crystal Structure Viewer** with unrestricted quaternion rotation, CPK atoms, dual-color bonds, convex-hull polyhedra, supercells, and live `a b c` axis reference
-            - **Powder XRD Simulator** with kinematic $|F_{hkl}|^2$, $K\alpha_1/K\alpha_2$ doublet, custom wavelength, March–Dollase preferred orientation, sortable peak table, and resizable plot/table split
-            - **Single-Crystal Laue Simulator** with full-frame Back-Reflection & Transmission detectors, 1:1 cursor-tracking 3D quaternion drag, draggable semi-transparent Mini Stereogram, and `a/b/c/a*/b*/c*` zone axes
-            - **3 Built-in Themes** (Nordic Light, Obsidian, Alabaster) with matching Matte Gouache icons
-            - **In-App Auto-Updater** with dual Aliyun OSS + GitHub Releases endpoints
-          releaseDraft: false
-          prerelease: false
+          releaseId: ${{ needs.draft.outputs.id }}
+          tagName: ${{ github.ref_name }}
+          releaseDraft: true
+          # A single job verifies all signatures and generates the combined manifest.
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
 
-  mirror-to-aliyun-oss:
-    needs: publish-tauri
+  finalize:
+    needs: [draft, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRAFT_ID: ${{ needs.draft.outputs.id }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install oss2 SDK
-        run: pip install --quiet oss2
-
-      - name: Download release artifacts and mirror to Aliyun OSS
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
-          ALIYUN_OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
-          ALIYUN_OSS_BUCKET: ${{ secrets.ALIYUN_OSS_BUCKET }}
-          ALIYUN_OSS_ENDPOINT: ${{ secrets.ALIYUN_OSS_ENDPOINT }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify draft assets and build the updater manifest
         run: |
-          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
-          mkdir -p oss_stage
-          gh release download "v${VERSION}" --dir oss_stage
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          [[ "$(gh release view "$tag" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')" == "$DRAFT_ID" ]]
+          gh release download "$tag" --dir stage
+          export RELEASE_DATE=$(date -u +%FT%TZ)
+          cargo run --locked -p crysrust-release -- "$tag" stage
+          gh release upload "$tag" stage/latest.json --clobber
+          gh release download "$tag" -p latest.json -O uploaded.json
+          cmp stage/latest.json uploaded.json
+      - name: Publish only on a successful tag push
+        if: github.event_name == 'push'
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
-          python3 - "$VERSION" <<'PY'
-          import concurrent.futures
-          import json
-          import os
-          import sys
-          import urllib.parse
-          import oss2
-
-          version = sys.argv[1]
-          ak = os.environ["ALIYUN_OSS_ACCESS_KEY_ID"]
-          sk = os.environ["ALIYUN_OSS_ACCESS_KEY_SECRET"]
-          bucket_name = os.environ["ALIYUN_OSS_BUCKET"].strip()
-          endpoint = os.environ["ALIYUN_OSS_ENDPOINT"].strip().removeprefix("https://").removeprefix("http://").rstrip("/")
-
-          auth = oss2.Auth(ak, sk)
-          bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name, connect_timeout=60)
-
-          base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
-
-          # 1. Upload all downloaded release assets in parallel (skipping raw latest.json)
-          stage_files = [
-              fn for fn in sorted(os.listdir("oss_stage"))
-              if fn != "latest.json" and os.path.isfile(os.path.join("oss_stage", fn))
-          ]
-
-          def upload_one(filename: str) -> None:
-              local_file = os.path.join("oss_stage", filename)
-              object_key = f"crysrust/v{version}/{filename}"
-              print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}", flush=True)
-              oss2.resumable_upload(bucket, object_key, local_file, num_threads=2)
-
-          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-              list(pool.map(upload_one, stage_files))
-
-          # 2. Server-side copy to stable always-latest installer links (instant inside OSS)
-          stable_map = [
-              (f"CrysRust_{version}_x64-setup.exe", "CrysRust-win-x64-setup.exe"),
-              (f"CrysRust_{version}_x64_en-US.msi", "CrysRust-win-x64.msi"),
-              (f"CrysRust_{version}_aarch64.dmg", "CrysRust-mac-aarch64.dmg"),
-              (f"CrysRust_{version}_x64.dmg", "CrysRust-mac-x64.dmg"),
-              (f"CrysRust_{version}_amd64.deb", "CrysRust-linux-amd64.deb"),
-              (f"CrysRust-{version}-1.x86_64.rpm", "CrysRust-linux-x86_64.rpm"),
-              (f"CrysRust_{version}_amd64.AppImage", "CrysRust-linux-amd64.AppImage"),
-          ]
-          for src_name, stable_name in stable_map:
-              if src_name in stage_files:
-                  src_key = f"crysrust/v{version}/{src_name}"
-                  stable_key = f"crysrust/latest/{stable_name}"
-                  print(f"Copying {src_key} -> {stable_key}", flush=True)
-                  bucket.copy_object(
-                      bucket_name,
-                      src_key,
-                      stable_key,
-                      headers={
-                          "x-oss-metadata-directive": "REPLACE",
-                          "Cache-Control": "no-cache, max-age=300",
-                      },
-                  )
-
-          # 3. Rewrite latest.json platform URLs to point to Aliyun OSS and upload
-          latest_path = os.path.join("oss_stage", "latest.json")
-          with open(latest_path, "r", encoding="utf-8") as f:
-              manifest = json.load(f)
-
-          for plat, info in manifest.get("platforms", {}).items():
-              url = info.get("url", "")
-              if not url:
-                  continue
-              filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
-              info["url"] = f"{base_url}/{urllib.parse.quote(filename)}"
-
-          mirror_json = json.dumps(manifest, indent=2).encode("utf-8")
-          bucket.put_object(
-              "crysrust/latest.json",
-              mirror_json,
-              headers={
-                  "Content-Type": "application/json; charset=utf-8",
-                  "Cache-Control": "no-cache, max-age=60",
-              },
-          )
-          print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json", flush=True)
-
-          # 4. Clean up older crysrust/v*/ version folders (keeps crysrust/v{version}/, crysrust/latest/, and latest.json)
-          keep_prefix = f"crysrust/v{version}/"
-          stale_keys = [
-              obj.key
-              for obj in oss2.ObjectIterator(bucket, prefix="crysrust/v")
-              if not obj.key.startswith(keep_prefix)
-          ]
-          if stale_keys:
-              print(f"Cleaning up {len(stale_keys)} old file(s) from previous version folders...", flush=True)
-              for i in range(0, len(stale_keys), 1000):
-                  bucket.batch_delete_objects(stale_keys[i : i + 1000])
-              print("Old version cleanup complete.", flush=True)
-          PY
+  mirror:
+    needs: [draft, finalize]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/mirror-oss.yml
+    with:
+      version: ${{ needs.draft.outputs.version }}
+    secrets: inherit

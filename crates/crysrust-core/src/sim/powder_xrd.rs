@@ -25,7 +25,13 @@ pub fn structure_factor_sq(atoms: &[ExpandedAtom], h: i32, k: i32, l: i32, d: f6
 
     for atom in atoms {
         let f0 = atomic_scattering_factor(&atom.element, s);
-        let dw = (-eight_pi2 * atom.u_iso * s2).exp();
+        // IUCr coreCIF _atom_site_aniso_U_ij. Never apply both damping terms.
+        let dw = if let Some(u) = &atom.u_star {
+            let hkl = [hf, kf, lf];
+            (-2.0 * PI * PI * dot(hkl, mat3_mul_vec(u, hkl))).exp()
+        } else {
+            (-eight_pi2 * atom.u_iso * s2).exp()
+        };
         let w = atom.occupancy * f0 * dw;
         let phase = two_pi * (hf * atom.fract[0] + kf * atom.fract[1] + lf * atom.fract[2]);
         let (sin_p, cos_p) = phase.sin_cos();
@@ -97,7 +103,10 @@ pub fn simulate_powder_xrd(
             "Wavelength must be positive".to_string(),
         ));
     }
-    if params.two_theta_max <= params.two_theta_min || params.step <= 0.0 {
+    if params.two_theta_max <= params.two_theta_min || params.step <= 0.0
+        || params.two_theta_min < 0.0 || params.two_theta_max > 180.0
+        || (params.two_theta_max - params.two_theta_min) / params.step > 1_000_000.0
+    {
         return Err(CrysError::InvalidParameter(
             "Invalid 2-theta range or step".to_string(),
         ));
@@ -109,16 +118,12 @@ pub fn simulate_powder_xrd(
 
     // Determine minimum d-spacing needed for the shortest active wavelength
     let min_lambda = match params.wavelength_ka2 {
-        Some(l2) if l2 > 0.0 => params.wavelength.min(l2),
+        Some(l2) if l2 > 0.0 && params.ka2_ratio > 0.0 => params.wavelength.min(l2),
         _ => params.wavelength,
     };
-    let max_sin_theta = (params.two_theta_max.min(179.0) * 0.5).to_radians().sin();
-    let d_min = (min_lambda / (2.0 * max_sin_theta)).max(0.25);
-
-    // Safe HKL bounds from direct cell lengths: |h| <= a / d_min + 1, etc.
-    let h_max = ((structure.cell.a / d_min).ceil() as i32 + 1).min(40);
-    let k_max = ((structure.cell.b / d_min).ceil() as i32 + 1).min(40);
-    let l_max = ((structure.cell.c / d_min).ceil() as i32 + 1).min(40);
+    let max_sin_theta = (params.two_theta_max * 0.5).to_radians().sin();
+    let d_min = min_lambda / (2.0 * max_sin_theta);
+    let [h_max, k_max, l_max] = super::reflection_bounds(&structure.cell, d_min)?;
 
     // Preferred orientation vector in reciprocal space
     let p_vec = mat3_mul_vec(

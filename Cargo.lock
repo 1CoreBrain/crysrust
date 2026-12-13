@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust"
-version = "0.2.3"
+version = "1.0.0"
 dependencies = [
  "crysrust-core",
  "open",
@@ -458,16 +458,26 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "windows",
+ "windows-registry",
 ]
 
 [[package]]
 name = "crysrust-core"
-version = "0.2.3"
+version = "1.0.0"
 dependencies = [
  "once_cell",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "crysrust-release"
+version = "1.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "minisign-verify",
+ "serde_json",
 ]
 
 [[package]]

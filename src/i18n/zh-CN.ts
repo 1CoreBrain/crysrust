@@ -33,6 +33,7 @@ export const zhCN: Messages = {
   openFile: "打开 .CIF / .CMTX 文件",
   exportCif: "导出 CIF",
   exportCmtx: "导出 CMTX",
+  structures: "晶体结构",
   samples: "内置示例",
   inspector: "晶体结构信息",
   spaceGroup: "空间群",

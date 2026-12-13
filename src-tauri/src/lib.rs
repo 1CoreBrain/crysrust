@@ -1,5 +1,5 @@
 use crysrust_core::{
-    build_scene_3d, export_cif, export_cmtx, list_samples, load_sample, parse_auto, simulate_laue,
+    build_scene_3d, export_cif, export_cmtx, list_samples, load_sample, parse_auto_all, simulate_laue,
     simulate_powder_xrd, CrystalStructure, LaueParams, LaueResult, PowderXRDParams,
     PowderXRDResult, SampleInfo, Scene3D, Scene3DOptions,
 };
@@ -18,7 +18,7 @@ fn cmd_load_sample(id: String) -> Result<CrystalStructure, String> {
 
 #[derive(serde::Serialize)]
 struct LoadedStructureFile {
-    structure: CrystalStructure,
+    structures: Vec<CrystalStructure>,
     filename: String,
 }
 
@@ -26,8 +26,8 @@ struct LoadedStructureFile {
 fn cmd_parse_structure(
     content: String,
     filename: Option<String>,
-) -> Result<CrystalStructure, String> {
-    parse_auto(&content, filename.as_deref()).map_err(|e| e.to_string())
+) -> Result<Vec<CrystalStructure>, String> {
+    parse_auto_all(&content, filename.as_deref()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -46,16 +46,18 @@ fn cmd_load_structure_from_path(path: String) -> Result<LoadedStructureFile, Str
         ));
     }
 
-    let content = std::fs::read_to_string(file_path)
+    let bytes = std::fs::read(file_path)
         .map_err(|e| format!("Failed to read '{}': {}", file_path.display(), e))?;
+    // Match File.text() when legacy exports contain non-UTF8 comments.
+    let content = String::from_utf8_lossy(&bytes);
     let filename = file_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("structure.cif")
         .to_string();
-    let structure = parse_auto(&content, Some(&filename)).map_err(|e| e.to_string())?;
+    let structures = parse_auto_all(&content, Some(&filename)).map_err(|e| e.to_string())?;
     Ok(LoadedStructureFile {
-        structure,
+        structures,
         filename,
     })
 }
@@ -66,6 +68,26 @@ fn cmd_export_structure(structure: CrystalStructure, format: String) -> Result<S
         "cif" => Ok(export_cif(&structure)),
         "cmtx" => Ok(export_cmtx(&structure)),
         other => Err(format!("Unsupported export format '{}'", other)),
+    }
+}
+
+#[test]
+fn import_commands_and_json_preserve_separate_blocks_and_tensors() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/crysrust-core/tests/mono.cif");
+    let loaded = cmd_load_structure_from_path(path.to_string_lossy().into_owned()).unwrap();
+    assert_eq!(loaded.filename, "mono.cif");
+    let text = format!("{}\n{}", include_str!("../../crates/crysrust-core/tests/mono.cif"),
+        crysrust_core::samples::SILICON_CIF);
+    let blocks = cmd_parse_structure(text, Some("multiple.cif".into())).unwrap();
+    let wire = serde_json::to_string(&blocks).unwrap();
+    let from_ui: Vec<CrystalStructure> = serde_json::from_str(&wire).unwrap();
+    assert_eq!(from_ui.len(), 2);
+    assert_eq!(from_ui[1].sites.len(), 1);
+    let original = loaded.structures[0].sites[0].u_ani.unwrap();
+    for format in ["cif", "cmtx"] {
+        let exported = cmd_export_structure(from_ui[0].clone(), format.into()).unwrap();
+        let copy = cmd_parse_structure(exported, Some(format!("copy.{format}"))).unwrap();
+        assert_eq!(copy[0].sites[0].u_ani.unwrap(), original);
     }
 }
 
@@ -287,6 +309,44 @@ fn pick_window_state_path(app: &tauri::App, webview_dir: Option<&Path>) -> Optio
     None
 }
 
+#[cfg(any(windows, test))]
+fn language_from_id(id: &str) -> Option<&'static str> {
+    match id {
+        "1033" => Some("en"),
+        "2052" => Some("zh-CN"),
+        _ => None,
+    }
+}
+
+#[test]
+fn only_supported_installer_languages_are_accepted() {
+    assert_eq!(language_from_id("1033"), Some("en"));
+    assert_eq!(language_from_id("2052"), Some("zh-CN"));
+    assert_eq!(language_from_id(""), None);
+    assert_eq!(language_from_id("20520"), None);
+    assert_eq!(language_from_id("1036"), None);
+}
+
+#[cfg(windows)]
+fn installer_language(identifier: &str) -> Option<&'static str> {
+    use std::io::Read;
+
+    // A failed registry write can leave an older value behind. NSIS removes
+    // the fallback file as soon as it can save the selection in HKCU again.
+    let fallback = std::env::current_exe().ok().and_then(|exe| {
+        let file = std::fs::File::open(exe.with_file_name("crysrust-install-language.txt")).ok()?;
+        let mut id = String::new();
+        file.take(5).read_to_string(&mut id).ok()?;
+        language_from_id(&id)
+    });
+    fallback.or_else(|| {
+        let key = windows_registry::CURRENT_USER
+            .open(format!(r"Software\{identifier}"))
+            .ok()?;
+        language_from_id(&key.get_string("Installer Language").ok()?)
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
@@ -313,6 +373,13 @@ pub fn run() {
                 }
 
                 let mut builder = WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+                // Supply only known locale codes before React renders its first frame.
+                #[cfg(windows)]
+                if let Some(language) = installer_language(&app.config().identifier) {
+                    builder = builder.initialization_script(format!(
+                        "window.__CRYSRUST_INSTALL_LANGUAGE__ = '{language}';"
+                    ));
+                }
                 if let Some(dir) = data_dir {
                     builder = builder.data_directory(dir);
                 }

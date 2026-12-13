@@ -8,9 +8,9 @@ pub mod types;
 
 pub use crystallography::{build_scene_3d, expand_unit_cell};
 pub use parsers::{
-    cif::{export_cif, parse_cif},
+    cif::{export_cif, parse_cif, parse_cif_blocks},
     cmtx::{export_cmtx, parse_cmtx},
-    parse_auto,
+    parse_auto, parse_auto_all,
 };
 pub use samples::{list_samples, load_sample};
 pub use sim::{laue::simulate_laue, powder_xrd::simulate_powder_xrd};

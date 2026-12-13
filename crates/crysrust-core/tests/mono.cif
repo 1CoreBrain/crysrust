@@ -1,0 +1,27 @@
+data_mono
+_cell_length_a 5.1
+_cell_length_b 6.2
+_cell_length_c 7.3
+_cell_angle_alpha 90
+_cell_angle_beta 104
+_cell_angle_gamma 90
+_space_group_name_H-M_alt 'P 21/c'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_U_iso_or_equiv
+Si1 Si 0.17 0.21 0.33 0.625 0.01234
+O1 O 0.41 0.35 0.04 1.0 0.007
+loop_
+_atom_site_aniso_label
+_atom_site_aniso_U_11
+_atom_site_aniso_U_22
+_atom_site_aniso_U_33
+_atom_site_aniso_U_12
+_atom_site_aniso_U_13
+_atom_site_aniso_U_23
+Si1 0.011 0.022 0.034 0.004 -0.003 0.002

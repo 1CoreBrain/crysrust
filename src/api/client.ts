@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   CrystalStructure,
@@ -25,8 +26,8 @@ export async function loadSample(id: string): Promise<CrystalStructure> {
 export async function parseStructure(
   content: string,
   filename?: string
-): Promise<CrystalStructure> {
-  return invoke<CrystalStructure>("cmd_parse_structure", {
+): Promise<CrystalStructure[]> {
+  return invoke<CrystalStructure[]>("cmd_parse_structure", {
     content,
     filename: filename ?? null,
   });
@@ -34,8 +35,8 @@ export async function parseStructure(
 
 export async function loadStructureFromPath(
   path: string
-): Promise<{ structure: CrystalStructure; filename: string }> {
-  return invoke<{ structure: CrystalStructure; filename: string }>(
+): Promise<{ structures: CrystalStructure[]; filename: string }> {
+  return invoke<{ structures: CrystalStructure[]; filename: string }>(
     "cmd_load_structure_from_path",
     { path }
   );
@@ -78,7 +79,7 @@ export async function setWindowIcon(themeId: string): Promise<void> {
 }
 
 export async function getAppVersion(): Promise<string> {
-  if (!isTauriRuntime()) return "0.2.3";
+  if (!isTauriRuntime()) return version;
   return invoke<string>("cmd_get_app_version");
 }
 

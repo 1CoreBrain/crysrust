@@ -10,13 +10,23 @@ export const languages = [
 ] as const;
 const storageKey = "crysrust-language";
 
-function loadLanguage(): Language {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    return languages.find(({ id }) => id === saved)?.id ?? "en";
-  } catch {
-    return "en";
+declare global {
+  interface Window {
+    __CRYSRUST_INSTALL_LANGUAGE__?: string;
   }
+}
+
+function loadLanguage(): Language {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(storageKey);
+  } catch {
+    // The installer's choice still applies when storage is unavailable.
+  }
+  const initial = typeof window !== "undefined" ? window.__CRYSRUST_INSTALL_LANGUAGE__ : undefined;
+  return languages.find(({ id }) => id === saved)?.id
+    ?? languages.find(({ id }) => id === initial)?.id
+    ?? "en";
 }
 
 const LanguageContext = createContext<{

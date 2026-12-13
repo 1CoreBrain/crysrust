@@ -215,6 +215,23 @@ fn periodic_fract_diff(a: Vec3, b: Vec3) -> Vec3 {
     d
 }
 
+// Convert CIF Uij (Å²) to fractional displacement covariance using reciprocal axis lengths.
+fn fractional_adp([xx, yy, zz, xy, xz, yz]: [f64; 6], [a, b, c]: Vec3) -> Mat3 {
+    [
+        [xx * a * a, xy * a * b, xz * a * c],
+        [xy * a * b, yy * b * b, yz * b * c],
+        [xz * a * c, yz * b * c, zz * c * c],
+    ]
+}
+
+/// Ueq is one third of the Cartesian trace. The CIF axes need not be orthogonal.
+pub(crate) fn equivalent_u(cell: &UnitCell, u: [f64; 6]) -> CrysResult<f64> {
+    let m = cell_matrix(cell)?;
+    let u_star = fractional_adp(u, mat3_inverse(&m)?.map(norm));
+    let cart = mat3_mul(&mat3_mul(&m, &u_star), &mat3_transpose(&m));
+    Ok((cart[0][0] + cart[1][1] + cart[2][2]) / 3.0)
+}
+
 /// Expand asymmetric unit sites into the full conventional unit cell using symmetry operations.
 pub fn expand_unit_cell(structure: &CrystalStructure) -> CrysResult<(Vec<ExpandedAtom>, String, u16)> {
     let m = cell_matrix(&structure.cell)?;
@@ -224,7 +241,10 @@ pub fn expand_unit_cell(structure: &CrystalStructure) -> CrysResult<(Vec<Expande
     let mut atoms: Vec<ExpandedAtom> = Vec::new();
     let merge_tol_ang = 0.05;
 
+    let reciprocal_lengths = mat3_inverse(&m)?.map(norm);
     for site in &structure.sites {
+        let u_star = site.u_ani.map(|u| fractional_adp(u, reciprocal_lengths));
+        let first_equivalent = atoms.len();
         let base_f = [
             site.fract[0] + shift[0],
             site.fract[1] + shift[1],
@@ -234,17 +254,12 @@ pub fn expand_unit_cell(structure: &CrystalStructure) -> CrysResult<(Vec<Expande
             let raw = op.apply(base_f);
             let wrapped = [wrap_fract(raw[0]), wrap_fract(raw[1]), wrap_fract(raw[2])];
 
-            let mut duplicate = false;
-            for existing in &atoms {
-                if existing.element == site.element {
-                    let df = periodic_fract_diff(wrapped, existing.fract);
-                    let dc = mat3_mul_vec(&m, df);
-                    if norm(dc) < merge_tol_ang {
-                        duplicate = true;
-                        break;
-                    }
-                }
-            }
+            // Collapse special-position copies only within this asymmetric site.
+            // Independent partial sites may have the same element and coordinates.
+            let duplicate = atoms[first_equivalent..].iter().any(|existing| {
+                let df = periodic_fract_diff(wrapped, existing.fract);
+                norm(mat3_mul_vec(&m, df)) < merge_tol_ang
+            });
             if !duplicate {
                 let cart = mat3_mul_vec(&m, wrapped);
                 let idx = atoms.len();
@@ -256,6 +271,9 @@ pub fn expand_unit_cell(structure: &CrystalStructure) -> CrysResult<(Vec<Expande
                     cart,
                     occupancy: site.occupancy,
                     u_iso: site.u_iso,
+                    u_star: u_star.map(|u| mat3_mul(
+                        &mat3_mul(&op.rot, &u), &mat3_transpose(&op.rot),
+                    )),
                     color: element_color(&site.element),
                     radius: element_display_radius(&site.element),
                     covalent_radius: element_covalent_radius(&site.element),
@@ -336,7 +354,7 @@ pub fn build_scene_3d(
     let push_unique_atom = |atoms: &mut Vec<ExpandedAtom>, ua: &ExpandedAtom, f: Vec3| {
         let c = sub(mat3_mul_vec(&m, f), center_c);
         for existing in atoms.iter() {
-            if existing.element == ua.element && norm(sub(existing.cart, c)) < merge_tol_ang {
+            if existing.label == ua.label && existing.element == ua.element && norm(sub(existing.cart, c)) < merge_tol_ang {
                 return;
             }
         }
@@ -349,6 +367,7 @@ pub fn build_scene_3d(
             cart: c,
             occupancy: ua.occupancy,
             u_iso: ua.u_iso,
+            u_star: ua.u_star,
             color: ua.color.clone(),
             radius: ua.radius,
             covalent_radius: ua.covalent_radius,

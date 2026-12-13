@@ -31,6 +31,7 @@ export const en = {
   openFile: "Open .CIF / .CMTX File",
   exportCif: "Export CIF",
   exportCmtx: "Export CMTX",
+  structures: "Structures",
   samples: "Built-in Samples",
   inspector: "Structure Inspector",
   spaceGroup: "Space Group",
