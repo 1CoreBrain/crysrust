@@ -155,7 +155,7 @@ jobs:
       - name: Install oss2 SDK
         run: pip install --quiet oss2
 
-      - name: Download release updater artifacts and mirror to Aliyun OSS
+      - name: Download release artifacts and mirror to Aliyun OSS
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
@@ -165,12 +165,11 @@ jobs:
         run: |
           VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
           mkdir -p oss_stage
-          gh release download "v${VERSION}" --dir oss_stage --pattern "latest.json"
+          gh release download "v${VERSION}" --dir oss_stage
 
           python3 - "$VERSION" <<'PY'
           import json
           import os
-          import subprocess
           import sys
           import urllib.parse
           import oss2
@@ -184,29 +183,51 @@ jobs:
           auth = oss2.Auth(ak, sk)
           bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name)
 
+          base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
+
+          # 1. Upload all downloaded release assets (skipping raw latest.json which we rewrite below)
+          stage_files = sorted(os.listdir("oss_stage"))
+          for filename in stage_files:
+              if filename == "latest.json":
+                  continue
+              local_file = os.path.join("oss_stage", filename)
+              if not os.path.isfile(local_file):
+                  continue
+              object_key = f"crysrust/v{version}/{filename}"
+              print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}")
+              bucket.put_object_from_file(object_key, local_file)
+
+          # 2. Also upload stable always-latest installer links for direct download in China
+          stable_map = [
+              (f"CrysRust_{version}_x64-setup.exe", "CrysRust-win-x64-setup.exe"),
+              (f"CrysRust_{version}_x64_en-US.msi", "CrysRust-win-x64.msi"),
+              (f"CrysRust_{version}_aarch64.dmg", "CrysRust-mac-aarch64.dmg"),
+              (f"CrysRust_{version}_x64.dmg", "CrysRust-mac-x64.dmg"),
+              (f"CrysRust_{version}_amd64.deb", "CrysRust-linux-amd64.deb"),
+              (f"CrysRust-{version}-1.x86_64.rpm", "CrysRust-linux-x86_64.rpm"),
+              (f"CrysRust_{version}_amd64.AppImage", "CrysRust-linux-amd64.AppImage"),
+          ]
+          for src_name, stable_name in stable_map:
+              local_file = os.path.join("oss_stage", src_name)
+              if os.path.isfile(local_file):
+                  stable_key = f"crysrust/latest/{stable_name}"
+                  print(f"Uploading stable link {src_name} -> oss://{bucket_name}/{stable_key}")
+                  bucket.put_object_from_file(
+                      stable_key,
+                      local_file,
+                      headers={"Cache-Control": "no-cache, max-age=300"},
+                  )
+
+          # 3. Rewrite latest.json platform URLs to point to Aliyun OSS and upload
           latest_path = os.path.join("oss_stage", "latest.json")
           with open(latest_path, "r", encoding="utf-8") as f:
               manifest = json.load(f)
-
-          base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
-          uploaded = set()
 
           for plat, info in manifest.get("platforms", {}).items():
               url = info.get("url", "")
               if not url:
                   continue
               filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
-              local_file = os.path.join("oss_stage", filename)
-              if filename not in uploaded:
-                  if not os.path.exists(local_file):
-                      subprocess.run(
-                          ["gh", "release", "download", f"v{version}", "--dir", "oss_stage", "--pattern", filename],
-                          check=True,
-                      )
-                  object_key = f"crysrust/v{version}/{filename}"
-                  print(f"Uploading {filename} -> oss://{bucket_name}/{object_key}")
-                  bucket.put_object_from_file(object_key, local_file)
-                  uploaded.add(filename)
               info["url"] = f"{base_url}/{urllib.parse.quote(filename)}"
 
           mirror_json = json.dumps(manifest, indent=2).encode("utf-8")

@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "crysrust-core",
  "serde",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "crysrust-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "once_cell",
  "serde",

@@ -92,7 +92,7 @@ export default function App() {
     getCurrentWindow().setAlwaysOnTop(preferences.alwaysOnTop).catch(() => {});
   }, [preferences.alwaysOnTop]);
 
-  const [appVersion, setAppVersion] = useState<string>("0.2.2");
+  const [appVersion, setAppVersion] = useState<string>("0.2.3");
   useEffect(() => {
     getAppVersion()
       .then((v) => {
