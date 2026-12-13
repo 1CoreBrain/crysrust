@@ -3,6 +3,9 @@
 src-tauri/target
 **/*.rs.bk
 
+# Generated Tauri schemas
+/src-tauri/gen/schemas/
+
 # Node / Vite
 node_modules
 dist
