@@ -159,16 +159,7 @@ fn cmd_open_external_url(url: String) -> Result<(), String> {
     if !allowed {
         return Err("Unsupported external URL".to_string());
     }
-    #[cfg(target_os = "windows")]
-    let status = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", &url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("open").arg(&url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let status = std::process::Command::new("xdg-open").arg(&url).spawn();
-
-    status.map(|_| ()).map_err(|e| e.to_string())
+    open::that_detached(&url).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
