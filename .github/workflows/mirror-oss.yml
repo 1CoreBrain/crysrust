@@ -1,0 +1,124 @@
+name: Mirror Release to Aliyun OSS
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.2.3, without leading v)"
+        required: true
+        type: string
+
+jobs:
+  mirror-to-aliyun-oss:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install oss2 SDK
+        run: pip install --quiet oss2
+
+      - name: Download GitHub Release artifacts and mirror to Aliyun OSS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALIYUN_OSS_ACCESS_KEY_ID: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_ID }}
+          ALIYUN_OSS_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_OSS_ACCESS_KEY_SECRET }}
+          ALIYUN_OSS_BUCKET: ${{ secrets.ALIYUN_OSS_BUCKET }}
+          ALIYUN_OSS_ENDPOINT: ${{ secrets.ALIYUN_OSS_ENDPOINT }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${RELEASE_VERSION#v}"
+          mkdir -p oss_stage
+          gh release download "v${VERSION}" --dir oss_stage
+
+          python3 - "$VERSION" <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import sys
+          import urllib.parse
+          import oss2
+
+          version = sys.argv[1]
+          ak = os.environ["ALIYUN_OSS_ACCESS_KEY_ID"]
+          sk = os.environ["ALIYUN_OSS_ACCESS_KEY_SECRET"]
+          bucket_name = os.environ["ALIYUN_OSS_BUCKET"].strip()
+          endpoint = os.environ["ALIYUN_OSS_ENDPOINT"].strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+
+          auth = oss2.Auth(ak, sk)
+          bucket = oss2.Bucket(auth, f"https://{endpoint}", bucket_name, connect_timeout=60)
+
+          base_url = f"https://{bucket_name}.{endpoint}/crysrust/v{version}"
+
+          stage_files = [
+              fn for fn in sorted(os.listdir("oss_stage"))
+              if fn != "latest.json" and os.path.isfile(os.path.join("oss_stage", fn))
+          ]
+
+          def upload_one(filename: str) -> None:
+              local_file = os.path.join("oss_stage", filename)
+              object_key = f"crysrust/v{version}/{filename}"
+              size_mb = os.path.getsize(local_file) / (1024 * 1024)
+              print(f"Uploading {filename} ({size_mb:.1f} MB) -> oss://{bucket_name}/{object_key}", flush=True)
+              oss2.resumable_upload(
+                  bucket,
+                  object_key,
+                  local_file,
+                  multipart_threshold=2 * 1024 * 1024,
+                  part_size=2 * 1024 * 1024,
+                  num_threads=4,
+              )
+              print(f"Done: {filename}", flush=True)
+
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(upload_one, stage_files))
+
+          stable_map = [
+              (f"CrysRust_{version}_x64-setup.exe", "CrysRust-win-x64-setup.exe"),
+              (f"CrysRust_{version}_x64_en-US.msi", "CrysRust-win-x64.msi"),
+              (f"CrysRust_{version}_aarch64.dmg", "CrysRust-mac-aarch64.dmg"),
+              (f"CrysRust_{version}_x64.dmg", "CrysRust-mac-x64.dmg"),
+              (f"CrysRust_{version}_amd64.deb", "CrysRust-linux-amd64.deb"),
+              (f"CrysRust-{version}-1.x86_64.rpm", "CrysRust-linux-x86_64.rpm"),
+              (f"CrysRust_{version}_amd64.AppImage", "CrysRust-linux-amd64.AppImage"),
+          ]
+          for src_name, stable_name in stable_map:
+              if src_name in stage_files:
+                  src_key = f"crysrust/v{version}/{src_name}"
+                  stable_key = f"crysrust/latest/{stable_name}"
+                  print(f"Copying {src_key} -> {stable_key}", flush=True)
+                  bucket.copy_object(
+                      bucket_name,
+                      src_key,
+                      stable_key,
+                      headers={
+                          "x-oss-metadata-directive": "REPLACE",
+                          "Cache-Control": "no-cache, max-age=300",
+                      },
+                  )
+
+          latest_path = os.path.join("oss_stage", "latest.json")
+          with open(latest_path, "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          for plat, info in manifest.get("platforms", {}).items():
+              url = info.get("url", "")
+              if not url:
+                  continue
+              filename = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(url).path))
+              info["url"] = f"{base_url}/{urllib.parse.quote(filename)}"
+
+          mirror_json = json.dumps(manifest, indent=2).encode("utf-8")
+          bucket.put_object(
+              "crysrust/latest.json",
+              mirror_json,
+              headers={
+                  "Content-Type": "application/json; charset=utf-8",
+                  "Cache-Control": "no-cache, max-age=60",
+              },
+          )
+          print(f"Uploaded mirror manifest -> https://{bucket_name}.{endpoint}/crysrust/latest.json", flush=True)
+          PY
