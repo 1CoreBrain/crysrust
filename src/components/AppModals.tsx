@@ -620,6 +620,21 @@ export const SupportModal: React.FC<{
   onClose: () => void;
   onOpenUrl: (url: string) => void;
 }> = ({ onClose, onOpenUrl }) => {
+  const [copiedKey, setCopiedKey] = useState<"kofi" | "github" | null>(null);
+  const [chinaExpanded, setChinaExpanded] = useState(false);
+
+  const handleCopy = async (key: "kofi" | "github", url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   return (
     <ModalShell
       title="Support CrysRust"
@@ -639,45 +654,82 @@ export const SupportModal: React.FC<{
       <div className="help-section">
         <h3>International</h3>
         <div className="support-links">
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => onOpenUrl(KOFI_URL)}
-          >
-            <Coffee size={14} /> Support on Ko-fi
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onOpenUrl(GITHUB_SPONSORS_URL)}
-          >
-            <Heart size={14} /> GitHub Sponsors
-          </button>
+          <div className="support-link-group">
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => onOpenUrl(KOFI_URL)}
+            >
+              <Coffee size={14} /> Support on Ko-fi
+            </button>
+            <button
+              type="button"
+              className="btn support-copy-btn"
+              onClick={() => handleCopy("kofi", KOFI_URL)}
+              title={copiedKey === "kofi" ? "Copied!" : "Copy Ko-fi link"}
+              aria-label="Copy Ko-fi link"
+            >
+              {copiedKey === "kofi" ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          </div>
+          <div className="support-link-group">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onOpenUrl(GITHUB_SPONSORS_URL)}
+            >
+              <Heart size={14} /> GitHub Sponsors
+            </button>
+            <button
+              type="button"
+              className="btn support-copy-btn"
+              onClick={() => handleCopy("github", GITHUB_SPONSORS_URL)}
+              title={copiedKey === "github" ? "Copied!" : "Copy GitHub Sponsors link"}
+              aria-label="Copy GitHub Sponsors link"
+            >
+              {copiedKey === "github" ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          </div>
         </div>
       </div>
 
       <div className="help-section">
-        <h3>Mainland China (WeChat Pay / Alipay)</h3>
-        <div className="support-qr-grid">
-          <div className="support-qr-card">
-            <img
-              src="/donate/wechat.png"
-              alt="WeChat Pay QR Code"
-              className="support-qr-img"
-              draggable={false}
-            />
-            <div className="support-qr-label">WeChat Pay · 微信支付</div>
+        <button
+          type="button"
+          className="support-collapse-toggle"
+          onClick={() => setChinaExpanded((prev) => !prev)}
+          aria-expanded={chinaExpanded}
+        >
+          <span
+            className={`support-triangle${chinaExpanded ? " expanded" : ""}`}
+            aria-hidden="true"
+          >
+            ▸
+          </span>
+          <span>Mainland China (WeChat Pay / Alipay)</span>
+        </button>
+        {chinaExpanded && (
+          <div className="support-qr-grid" style={{ marginTop: 10 }}>
+            <div className="support-qr-card">
+              <img
+                src="/donate/wechat.png"
+                alt="WeChat Pay QR Code"
+                className="support-qr-img"
+                draggable={false}
+              />
+              <div className="support-qr-label">WeChat Pay · 微信支付</div>
+            </div>
+            <div className="support-qr-card">
+              <img
+                src="/donate/alipay.png"
+                alt="Alipay QR Code"
+                className="support-qr-img"
+                draggable={false}
+              />
+              <div className="support-qr-label">Alipay · 支付宝</div>
+            </div>
           </div>
-          <div className="support-qr-card">
-            <img
-              src="/donate/alipay.png"
-              alt="Alipay QR Code"
-              className="support-qr-img"
-              draggable={false}
-            />
-            <div className="support-qr-label">Alipay · 支付宝</div>
-          </div>
-        </div>
+        )}
       </div>
     </ModalShell>
   );

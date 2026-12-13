@@ -1225,6 +1225,51 @@ input[type="number"].slider-num-input {
   gap: 8px;
 }
 
+.support-link-group {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+
+.support-copy-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  padding: 0;
+}
+
+.support-collapse-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  text-align: left;
+}
+
+.support-collapse-toggle:hover {
+  opacity: 0.85;
+}
+
+.support-triangle {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center center;
+}
+
+.support-triangle.expanded {
+  transform: rotate(90deg);
+}
+
 .support-qr-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
