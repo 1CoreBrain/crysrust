@@ -151,6 +151,43 @@ fn cmd_get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[cfg(target_os = "windows")]
+fn open_url_windows(url: &str) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: isize,
+            lp_operation: *const u16,
+            lp_file: *const u16,
+            lp_parameters: *const u16,
+            lp_directory: *const u16,
+            n_show_cmd: i32,
+        ) -> isize;
+    }
+
+    let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+    let target: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+    // SW_SHOWNORMAL = 1
+    let res = unsafe {
+        ShellExecuteW(
+            0,
+            op.as_ptr(),
+            target.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if res > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW failed with code {}", res))
+    }
+}
+
 #[tauri::command]
 fn cmd_open_external_url(url: String) -> Result<(), String> {
     let allowed = url.starts_with("https://github.com/1CoreBrain/crysrust")
@@ -161,14 +198,7 @@ fn cmd_open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        std::process::Command::new("explorer.exe")
-            .arg(&url)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        open_url_windows(&url)
     }
     #[cfg(not(target_os = "windows"))]
     {
