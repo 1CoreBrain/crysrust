@@ -1,6 +1,10 @@
 # CrysRust
 
+**English** · [简体中文](README.zh-CN.md)
+
 **CrysRust** is an open-source, cross-platform crystallography and diffraction desktop studio built with **Rust + Tauri v2** and **React + TypeScript + Three.js**.
+
+To switch languages in the app, click the CrysRust logo in the upper left and choose **Language → English** or **简体中文**. The change takes effect immediately and is saved for future sessions.
 
 https://github.com/user-attachments/assets/c5691df6-5393-40cf-b611-22dc7f864058
 
